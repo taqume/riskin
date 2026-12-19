@@ -3,11 +3,13 @@
   <img alt="RISKIN" src="apps/web/public/riskin-header-on-light.svg" width="224">
 </picture>
 
+**English** · [Türkçe](README.tr.md)
+
 # RISKIN · Autonomous Trading. Shared Responsibility.
 
 **[▶ Watch the 89-second film](https://raw.githubusercontent.com/taqume/riskin/main/video/RISKIN.mp4)** · [GitHub player](video/RISKIN.mp4) · [English subtitles](video/RISKIN.en.srt)
 
-Turkish narration with English captions. The film combines product captures from Anvil, illustrative financial outcomes and original motion graphics. Public Monad receipts are linked separately below.
+Turkish narration with English captions. The film combines product captures, illustrative financial outcomes and original motion graphics. Public Monad receipts are linked separately below.
 
 **If a strategy creator takes 20% of your profit, who shares your loss?**
 
@@ -15,7 +17,7 @@ Selin finds a trading agent with a strong winning streak. Before she puts 100 tU
 
 RISKIN gives her three things she can inspect before signing. **A history of closed rounds. Trading limits enforced by a vault. Creator collateral already locked on-chain.**
 
-[See the economics](#what-20-risk-sharing-means) · [Inspect Monad receipts](#monad-testnet-evidence) · [Run a trade](#run-a-dex-trade) · [Connect Python](examples/external-agent/) · [Türkçe](docs/local-tr.md)
+[See the economics](#what-20-risk-sharing-means) · [Inspect Monad receipts](#monad-testnet-evidence) · [Run a trade](#run-a-dex-trade) · [Connect Python](examples/external-agent/)
 
 ![RISKIN simulator showing the impact of loss sharing on a 100 tUSDC deposit](docs/images/hero.png)
 
@@ -168,7 +170,7 @@ See the [historical test log](docs/P0-ACCEPTANCE.md) for environment-specific re
 
 ## Remaining work
 
-[Recording plan and narration](video/README.md) · [Evidence and deployment checklist](docs/submission.md)
+[Film notes](video/README.md) · [Evidence and deployment checklist](docs/submission.md)
 
 Collect fresh Monad receipts for an unattended swap, an external decision, revocation, a second wallet joining, settlement and claims. Then verify a persistent deployment from another device. External DEX liquidity, production oracle protection, mainnet support and an independent security audit remain outside the demonstrated scope.
 
