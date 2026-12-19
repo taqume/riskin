@@ -88,12 +88,16 @@ contract Factory {
 
     function _deploy(Agent memory a, Terms memory t, bool individual) private returns (Vault v) {
         v = Vault(Clones.clone(address(template)));
-        Market m = new Market(address(v), usdc, mon, t.endsAt, t.up);
-        // At price 1, even full utilization cannot exceed CAP base. Reserve final proceeds at 1.50.
-        mon.mint(address(m), CAP * 1e12);
-        usdc.mint(address(m), CAP * 3 / 2);
+        Market m = _market(v, t);
         v.initialize(a, t, m, individual);
         vaults.push(address(v));
         emit VaultCreated(address(v), a.owner, a.agentId, a.version, v.policyHash(), individual);
+    }
+
+    function _market(Vault v, Terms memory t) internal virtual returns (Market m) {
+        m = new Market(address(v), usdc, mon, t.endsAt, t.up);
+        // At price 1, even full utilization cannot exceed CAP base. Reserve final proceeds at 1.50.
+        mon.mint(address(m), CAP * 1e12);
+        usdc.mint(address(m), CAP * 3 / 2);
     }
 }

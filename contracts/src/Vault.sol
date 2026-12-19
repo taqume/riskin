@@ -54,6 +54,7 @@ contract Vault is ReentrancyGuard {
     IERC20 public usdc;
     IERC20 public mon;
     bool public personal;
+    bool private sharedMarket;
     bytes32 public policyHash;
 
     struct Ledger {
@@ -100,6 +101,7 @@ contract Vault is ReentrancyGuard {
         agent = a;
         terms = t;
         market = m;
+        sharedMarket = m.vault() == address(0);
         personal = individual;
         usdc = m.usdc();
         mon = m.mon();
@@ -224,10 +226,10 @@ contract Vault is ReentrancyGuard {
         if (buy) {
             if (amount > r.maxBuy || amount > book.cash || book.spent + amount > r.dailyBudget) revert LimitExceeded();
             book.spent += amount;
-        } else if (amount > r.maxSell || amount > book.base || amount % 1e12 != 0) {
+        } else if (amount > r.maxSell || amount > book.base || (!sharedMarket && amount % 1e12 != 0)) {
             revert LimitExceeded();
         }
-        if (!personal && !terms.up && (buy ? book.base + amount * 1e12 : book.base - amount) == 1e12) {
+        if (!sharedMarket && !personal && !terms.up && (buy ? book.base + amount * 1e12 : book.base - amount) == 1e12) {
             revert LimitExceeded();
         }
         uint256 expected = market.quote(buy, amount);
@@ -237,6 +239,9 @@ contract Vault is ReentrancyGuard {
         ++book.trades;
         ++book.nonce;
         uint256 out = _swap(buy, amount, minOut, deadline);
+        // V3 base is not rounded to six decimals. Keep enough for a nonzero cash exit,
+        // and cap aggregate inventory so that a full unwind fits the AMM depth bound.
+        if (sharedMarket && (book.base > 9000e18 || (book.base != 0 && book.base < 2e12))) revert LimitExceeded();
         emit SwapExecuted(nonce, buy, amount, out, decision);
     }
 
