@@ -1,24 +1,126 @@
-# RISKIN
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/riskin-header.svg">
+  <img alt="RISKIN" src="apps/web/public/riskin-header-on-light.svg" width="224">
+</picture>
 
-Autonomous Trading. Shared Responsibility.
+# RISKIN · Autonomous Trading. Shared Responsibility.
 
-Yerel P0 prototipi, ekonomi ve fabrika sürümü 2. Yalnız Anvil 31337 ve Monad Testnet 10143. Tokenlar değersizdir. Kontrollü fiyatlar yatırım performansı göstermez. Doğrulama kapsamı [P0 kabul kaydında](docs/P0-ACCEPTANCE.md). Ürün kararları [RISKIN.md](RISKIN.md), uygulama ayrıntıları [P0 kararları](docs/decisions/001-p0.md) içindedir.
+**If a strategy creator takes 20% of your profit, who shares your loss?**
 
-İlk açılışta arayüz Türkçedir. Üst menüdeki **TR / EN** seçimi tarayıcıda saklanır. Dil değiştirirken form, simülasyon ve cüzdan bağlantısı korunur. Kullanıcının stratejisi, modelin serbest metni ve tanınmayan harici hata mesajları özgün dilinde kalabilir.
+Selin finds a trading agent with a strong winning streak. Before she puts 100 tUSDC behind it, she wants to see the losing rounds, know exactly what the agent can spend and check how much the creator stands to lose alongside her.
 
-## Yerel kurulum
+RISKIN gives her three things she can inspect before signing. **A history of closed rounds. Trading limits enforced by a vault. Creator collateral already locked on-chain.**
 
-Node 24, pnpm 11.22.0, Foundry 1.7.1 ve Solidity 0.8.30 kullanıldı. Model için Apple Silicon, Swift 6.4, Foundation Models içeren macOS SDK ve kullanılabilir Apple Intelligence gerekir. Model yoksa otomatik takas yapılmaz. Sabit fiyat provası model gerektirmez.
+[See the economics](#what-20-risk-sharing-means) · [Inspect Monad receipts](#monad-testnet-evidence) · [Run a trade](#run-a-dex-trade) · [Connect Python](examples/external-agent/) · [Türkçe](docs/local-tr.md)
+
+![RISKIN simulator showing the impact of loss sharing on a 100 tUSDC deposit](docs/images/hero.png)
+
+*Interactive simulation. All assets are test tokens with no monetary value. Turkish and English are available in the header.*
+
+## From an idea to an accountable strategy
+
+| What gets in the way | How RISKIN handles it |
+|---|---|
+| A trading rule is easy to describe and hard to automate | Write it in Studio. Answer follow-up questions and review the resulting permissions before activation. |
+| Developers already have their own models | Connect an independent Python process. A rotating credential limits it to one vault. The strategy and its code stay with the developer. |
+| A bot with a wallet key can move everything | The owner signs setup. A separate executor can request a swap only within contract limits. Acquired tokens return to the vault. |
+| A browser tab cannot run a strategy around the clock | A worker evaluates decisions independently, checks the current quote and reconciles pending transactions after a restart. |
+| A market price says little about the fill | The V4 adapter reads Uniswap V2 pair reserves, accounts for the 0.30% fee and price impact, and enforces minimum output. |
+| A model recommendation can look like a completed trade | The timeline separates waiting, policy rejection, submission and a confirmed swap. A matching decision ID links the receipt to the recorded decision. |
+| A winning screenshot can hide losses | Compare settled rounds for the creator wallet across agent versions. Missing history stays unknown. A new wallet can still start fresh. |
+| The creator earns fees while participants absorb downside | The creator locks collateral before the first deposit. The profit fee rate cannot exceed the agreed loss share. |
+| Joining later can change the terms for everyone else | Each round has its own vault, capacity, entry window and fixed conditions. Participants simulate the outcome before joining. |
+| Exit amounts can be hard to audit | Settlement uses realized proceeds. Each wallet can inspect its own claim, while the creator separately recovers unused collateral. |
+
+
+## What 20% risk sharing means
+
+For a 1,000 tUSDC capacity and a 20% loss share, the creator must lock 200 tUSDC even if only part of the capacity fills. Required collateral rounds up to the next token atom. Only participant capital trades. Loss sharing leaves participants exposed to the remaining loss.
+
+| Fully subscribed round in tUSDC | Loss | Profit |
+|---|---:|---:|
+| Realized balance before distribution | 800 | 1,200 |
+| Creator covers from collateral | 40 | 0 |
+| Performance fee to creator | 0 | 40 |
+| Participants receive in total | **840** | **1,160** |
+| A participant who invested 100 receives | **84** | **116** |
+| Unused collateral returned | 160 | 200 |
+
+![At a 20% simulated loss, the participant receives 80 without collateral or 84 with it](docs/images/compare.png)
+
+*These are controlled examples. Actual swap output, fees, price impact and rounding affect the realized balance. Compare the [shared calculations](packages/shared/economy.ts) with [contract code](contracts/src/).*
+
+## Why Monad
+
+Monad Testnet lets the same EVM contract interfaces serve wallet operations, worker simulations and independent receipt checks. A reviewer can follow an agent version from the factory event to its vault and inspect which contract received the tokens. Local Anvil uses chain 31337. The only supported public network is 10143.
+
+### How a decision becomes a trade
+
+```mermaid
+flowchart LR
+    Owner[Owner wallet] -->|fund and authorize| Vault
+    Studio[Studio] --> API
+    External[External process] -->|scoped decision| API
+    API <--> DB[(SQLite)]
+    DB <--> Worker
+    Model[Approved model] --> Worker
+    Worker -->|simulate| Vault
+    Worker -->|permitted request| Executor
+    Executor -->|executeSwap| Vault
+    Vault <--> Adapter
+    Adapter <--> Pair[Uniswap V2 pair · V4]
+    Vault -->|events| API
+    Vault -->|claim| Participant
+```
+
+- [Web](apps/web/) and [API](apps/api/) separate wallet signing from observation and history. [SQLite](database/store.ts) stores plans and jobs. Contract balances and events determine claims.
+- The [worker](apps/worker/) needs a running host, RPC, strategy data and the appropriate model or external process. It can run with the web page closed. Per-trade MetaMask confirmation is still required in manual mode. An unattended path needs a separate, funded test-gas signer matching the factory executor.
+- [Vault](contracts/src/Vault.sol) binds each swap to an authorized executor, state, nonce, deadline and fixed market. It checks amounts and output. Personal owners can pause, revoke, then withdraw both assets. Locked collateral stays outside the trading budget.
+- **Market provenance.** [FactoryV4](contracts/src/FactoryV4.sol) deploys [Uniswap V2 Core 1.0.1](https://www.npmjs.com/package/@uniswap/v2-core/v/1.0.1) and creates the RISKIN tMON/tUSDC pair. The factory supplies the initial inventory independently of participants. Quotes describe this pair only. They do not track the USD value of native MON. The existing [V2 receipts](#monad-testnet-evidence) document activation on the controlled market. Public V4 execution remains unverified.
+
+## Monad Testnet evidence
+
+All links below refer to **v2, chain 10143**. Native test MON pays gas. The two ERC-20s are project-issued and have no monetary value.
+
+| Deployed component | Address |
+|---|---|
+| Factory v2 | [0x5a42eBD3022d5F70fefB7379D956f20fDE52ff05](https://testnet.monadscan.com/address/0x5a42eBD3022d5F70fefB7379D956f20fDE52ff05) |
+| tUSDC · 6 decimals | [0x29Eb33bafD49FDFD4fdE23ac9ba5e6A199b060ED](https://testnet.monadscan.com/address/0x29Eb33bafD49FDFD4fdE23ac9ba5e6A199b060ED) |
+| tMON · 18 decimals, separate from native or wrapped MON | [0x1646C2F97232A2D3dE4D804eB6F58B204bC8C031](https://testnet.monadscan.com/address/0x1646C2F97232A2D3dE4D804eB6F58B204bC8C031) |
+| Personal vault | [0x15b9d6513e31Ee1dc5Ef48399D5f1C0EF971Eb31](https://testnet.monadscan.com/address/0x15b9d6513e31Ee1dc5Ef48399D5f1C0EF971Eb31) |
+| Controlled market for this vault | [0xec4Fcbe96d1e5AC5D9Be27cf03049a437a66c389](https://testnet.monadscan.com/address/0xec4Fcbe96d1e5AC5D9Be27cf03049a437a66c389) |
+
+| Historical receipt | Contract | Source and observed result |
+|---|---|---|
+| [Deploy](https://testnet.monadscan.com/tx/0xd9368e63ec472c4865c51ed1d56752bff3cb911566b62a4254380dae3f81aa50) | Factory v2 | Deployer created factory at block 89,472,552 |
+| [Create](https://testnet.monadscan.com/tx/0x1c140d54be73acd6b2c3a1fd6ef41e6aaf45b22dd29f35d4cb1fc205fe23acbf) | Factory v2 | Owner registered a personal vault |
+| [Deposit](https://testnet.monadscan.com/tx/0xdcdb4140e55c7247084de6248a89aafc676e2cf0d3de42e4e2610cd3238b9c9d) | Personal vault | Owner deposited 20 tUSDC |
+| [Start](https://testnet.monadscan.com/tx/0x39954b3f82882dbfb976baa3eaf4d9ac57998907efddc7f47e85ad75bf0a8b10) | Personal vault | Owner activated the vault. The subsequent off-chain Gemini WAIT produced no trade |
+
+## Run a DEX trade
+
+Use Node 24, pnpm 11.22.0, Foundry 1.7.1, Solidity 0.8.30 and Python 3.10+. From a fresh checkout run the following without a wallet, dotenv file or API key.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm contracts
-pnpm model:build
-pnpm exec playwright install chromium --only-shell
+pnpm test:dex
+```
+
+The isolated Anvil integration runs the published Uniswap V2 factory and pair bytecode. Inspect two Python orders, match each pair event to its vault, then verify the participant payout and collateral return. The test stops its services on exit. For real Apple Foundation Models inference and browser recovery on a compatible Mac, install Chromium with `pnpm exec playwright install chromium --only-shell` and run `pnpm test:dex:full`. A model decision to wait fails the trade proof. See [the evidence guide](docs/submission.md) for measured results, deployment gates and market risks.
+
+## Run locally
+
+Use a **fresh Git checkout** and free local ports. Use Node 24, pnpm 11.22.0, Foundry 1.7.1 and Solidity 0.8.30. The local controlled walkthrough needs no personal wallet key, cloud AI credentials or live RPC. Keep the default chain 31337. Run the following from the repository root.
+
+```sh
+pnpm install --frozen-lockfile
+cp -n .env.example .env
+pnpm contracts
 pnpm chain:local
 ```
 
-Eski v1 manifestini veya çalışan demo ağını değiştirmeyin. v2 için temiz çalışma kopyası ve ayrı Anvil kullanın. Aşağıdaki varsayılan portlar boş olmalı. Anvil terminali açık kalsın. Her yeni Anvil süreci yeni geçici test hesapları üretir. Mevcut süreçte dağıtımı tekrarlamayın. Başka terminalde çalıştırın.
+Keep Anvil running. In a second terminal deploy **once per fresh local chain**, add the controlled examples and start the API.
 
 ```sh
 pnpm chain:deploy
@@ -26,72 +128,59 @@ pnpm demo:seed
 pnpm api
 ```
 
-Ayrı terminallerde `pnpm dev` ve `pnpm worker:dev` çalıştırın. [Web arayüzünü](http://localhost:5173) açın. API yalnız 127.0.0.1:8787 üzerinde dinler. Web sunucusu /api yolunu ona yönlendirir. Worker olmadan da katılım, iptal, aktivasyon, kapatma ve hak ediş işlemleri mümkündür.
+In a third terminal run `pnpm dev`. Open [localhost:5173](http://localhost:5173) and select Discover. The Vite server proxies the API on port 8787. Compare the two settled Rehearsal rounds. Keep this single frontend running for browser tests. Stop all three processes with Ctrl+C when finished.
 
-Test cüzdanına yerel ağı RPC `http://127.0.0.1:18545`, kimlik `31337`, simge MON ile ekleyin. Yeni bir test adresi için `pnpm gas:local 0x...` yalnız herkese açık adresi kullanarak Anvil gas bakiyesi sağlar. Cüzdan menüsünden test tUSDC alın. Kullanıcı anahtarını uygulamaya, terminale veya dosyaya girmeyin. Testler Anvil'in kendi yerel imzacılarını kullanır.
+- For local wallet writes, add Anvil at `http://127.0.0.1:18545`, chain 31337, symbol MON. Run `pnpm gas:local <public-address>` with the public address substituted and request tUSDC from the wallet menu. Use a test-only wallet.
+- Optional internal agent mode uses `pnpm worker:dev`. Apple Foundation Models require compatible Apple Silicon, Swift, Apple Intelligence and `pnpm model:build`. Gemini requires explicit consent, server-side free-tier configuration and a quota. Keep provider credentials out of browser builds.
+- For public testnet reads, `pnpm chain:check` checks RPC connectivity. Use an archive-capable `RPC_URL` for historical reads if public endpoints are limited. Running a specific deployment also requires its verified manifest. Keep local and public manifests separate. Never paste a wallet key into the application or a shell.
 
-## Doğrulama
+### Choose a deployment
 
-```sh
-pnpm test:contracts
-pnpm test
-pnpm typecheck
-pnpm lint
-pnpm build
-pnpm test:model
-pnpm test:agent
-pnpm test:agent --flat
-pnpm test:indexer
-pnpm test:capacity
-pnpm test:e2e
-pnpm chain:check
-```
+Use `RISKIN_MARKET=dex` on deployment, API and worker for FactoryV4. Use `amm` for FactoryV3 or leave it empty for the original V2 walkthrough. Each deployment has distinct token addresses, authorizations and history. Use a fresh chain for each walkthrough and skip `demo:seed` outside V2. The [operator notes](docs/submission.md#v4-release) describe the testnet signing and verification steps.
 
-`test:model` üç bağımsız gerçek model gözlemi yapar, işlem göndermez. `test:agent` API açıkken ayrı worker süreçleri başlatır. Yalnız bu test sırasında sürekli worker'ı kapalı tutun. `--flat` yatay fiyat gözlemiyle tek alım izni 10 tUSDC olan ayrı bir hedef dener. Modelin yönünü sabitlemez. Alım veya satış çıktığında kayıp makbuz senaryosunu da sınar. Model beklerse takas kanıtı üretilmez. `test:e2e` yerel API, çalışan web, önceden oluşturulmuş demo kayıtları ve Chromium gerektirir. Anvil zamanını ilerletir ve yeni deneme kasaları ekler. Aktif sunum ağı yerine taze Anvil kullanın. Üretim derlemesini `pnpm web:preview` ve `WEB_URL=http://localhost:4173 pnpm test:e2e` ile sınayabilirsiniz.
+### External Python agent
 
-## Sunum sırası
+Use Python 3.10 or newer with the standard library. The [API](apps/api/external.ts) scopes a credential to a vault. Sign the management challenge with the owner wallet. Store the issued credential privately on the machine running the algorithm. Follow the [Python example](examples/external-agent/) for configuration, then run `python3 examples/external-agent/agent.py` from the repository root. The external process needs no blockchain key. Read context, send a heartbeat, submit a typed decision with a unique request ID, and inspect history. Rotate or revoke the credential through owner authentication. Revoking API access and revoking on-chain trading authority are separate operations.
 
-1. İki ayrı tarayıcı profiline farklı deneme cüzdanları bağlayın. Oluştur ekranına bir ad ve “Fiyat düştüğünde al. Tek işlemde en çok 20 tUSDC kullan.” yazın. Sınırları çıkar seçeneğini kullanın. Sermaye 100, günlük 40, en fazla dört işlem, satış 20 tMON, tolerans %0,5, karar aralığı 15 dakika, süre 60 dakika örnek seçimlerdir.
-2. İzinleri inceleyin ve kasayı oluşturun. Harcama izni ile yatırımı ayrı imzalayın. Agent ayrıntılarından başlatın. Worker'ın gerçek kararını gösterin. WAIT bir işlem değildir. İşlem oluşursa kararı zincir alındısıyla eşleştirin. Durdurma ve yetki kaldırma ayrıdır.
-3. Havuz yayınla ile ayrı bir dönem açın. %20 ücret için %10 zarar payının reddini gösterin. Payı %20 yapın. 1.000 tUSDC kapasite için en az 200 tUSDC teminatı doğrulayıp kilitleyin. İkinci cüzdan Keşfet üzerinden lider geçmişini incelesin, 100 tUSDC için −%20 ve +%20 simülasyonlarını karşılaştırsın ve katılsın. Varsayılan asgari 300 için diğer katılımları da alın. Başlangıçtan önce katılım tamamen iptal edilebilir.
-4. Kesimden sonra Havuzu başlat, vadede Havuzu kapat ve ardından Hak edişi al seçeneklerini kullanın. Worker da süreleri izler. AI'ın 400 alacağını veya dönem sonucunu garanti etmeyin.
-5. Ayrı olarak `pnpm demo:seed` çıktısındaki iki Rehearsal dönemini açın. Liderden farklı üç katılımcı 100, 400 ve 500 yatırdı. 401 emri `eth_call` ile reddedildi, ret makbuzu yok. Kontrollü 400 alımı zincirde gerçekleşti. 800 kapanışında 40 telafi ile 84 + 336 + 420 hak edişi ve 160 teminat iadesini gösterin. 1.200 kapanışında 116 + 464 + 580 hak edişi, 40 ücret ve 200 teminat iadesi var. Lider geçmişindeki iki sonucu karşılaştırın. Bunlar geçmiş Anvil kayıtlarıdır. Komut aynı fabrikada yalnız reddi yeniden sınar. Yarım kalan provayı kullanmadan önce kontrol edin.
-6. Kişisel kasada önce durdurun, yetkiyi kaldırın ve iki tokenı kendi cüzdanınıza çekin.
+## Verification
 
-## Monad Testnet hazırlığı
+| Scope | Command | Dependencies |
+|---|---|---|
+| Static checks and web bundle | `pnpm lint && pnpm typecheck && pnpm build` | Installed workspace and generated ABI |
+| Economics, API and worker tests | `pnpm test` | Node 24 |
+| Solidity and invariants | `pnpm test:contracts` | Foundry |
+| UI and wallet flows | `pnpm exec playwright install chromium --only-shell`, then `pnpm test:e2e` | Seeded disposable Anvil, API and Vite. Tests advance chain time |
+| Model probes | `pnpm test:model` | Optional local Apple runtime |
+| Local agent integration | `pnpm test:agent` | Local model and seeded API. Stop the continuous worker first |
+| V4 pair events, price, liquidity and payouts | `pnpm test:dex` or `pnpm test:dex:full` | See [DEX walkthrough](#run-a-dex-trade) |
+| V3 Python swaps, settlement and claims | `pnpm test:amm` | Fresh isolated Anvil, Python 3.10+, compiled contracts |
+| Actual model execution and recovery | `pnpm test:amm:apple` | Same plus Apple Intelligence and Swift. A WAIT fails this trade proof |
+| External agent pages | `pnpm build && sh scripts/test-amm.sh --browser` | Python, Chromium, Anvil |
+| Close browser, run worker, reopen and match hash | `pnpm build && sh scripts/test-amm.sh --apple-browser` | Same plus Apple Intelligence and Swift |
+| Testnet venue checks and V4 deployment estimate | `pnpm dex:check` and `RISKIN_MARKET=dex pnpm amm:estimate` | Public RPC, public deployer and executor addresses and compiled contracts for estimate |
+| Testnet availability | `pnpm chain:check` | Live RPC. This does not execute a trade |
 
-`pnpm chain:check` salt okunur. [Ağ bilgileri](https://docs.monad.xyz/developer-essentials/testnet), [test faucet](https://faucet.monad.xyz/), [test explorer](https://testnet.monadscan.com/). Gerçek dağıtım olmadan explorer makbuzu yoktur.
+See the [historical test log](docs/P0-ACCEPTANCE.md) for environment-specific results. The [product specification](RISKIN.md) covers planned features beyond these tests.
 
-1. İki ayrı tarayıcı profilinde yalnız test için bir lider ve bir katılımcı cüzdanı hazırlayın. Birebir üç katılımcı provası için bir lider ve üç ayrı katılımcı gerekir. Tüm cüzdanlarda Monad Testnet 10143 seçin. Gas için yalnız test MON alın. Özel anahtar veya kurtarma sözcüğü paylaşmayın.
-2. Dağıtıcı ve worker için ayrı, yalnız 10143 ağına izin veren, test gas bakiyeli iki yerel JSON-RPC imzacı hazırlayın. Bu servisler repoda hazır gelmez. `.env.example` adları gösterir. `DEPLOYER_ADDRESS` ve `WORKER_ADDRESS` herkese açık adreslerdir. `DEPLOYER_SIGNER_URL` ile `WORKER_SIGNER_URL` erişimi kısıtlı farklı `http://127.0.0.1:<port>` servislerine gitmelidir. Değişkenleri ilgili sunucu süreçlerine dışarıdan verin. Tarayıcıya taşımayın.
-3. `pnpm chain:check` ile ağ kimliğini, iki ayrı yerel adres ve servis tanımını kontrol edin (`rolesConfigured`). Bu komut imza yetkisini veya bakiyeyi sınamaz. İki adresi, imza kapsamını ve test MON bakiyelerini yerel imzacılarda ayrıca doğrulayın. Bunlar hazır olmadan dağıtmayın.
-4. Yerel testlerden ve ayrı dağıtım kararından sonra, temiz kurulumda `pnpm contracts` ile ABI üretin. Bir kez `CHAIN_ID=10143 pnpm chain:deploy --monad-testnet` çalıştırın. `.runtime/10143.json` içindeki fabrika adresini ve dağıtım makbuzunu explorer üzerinden kontrol edin. Mevcut manifesti silerek kontrolü atlamayın.
-5. Yerel demo süreçlerinden ayrı bir ortamda `CHAIN_ID=10143 pnpm api`, `CHAIN_ID=10143 pnpm worker:dev` ve `pnpm dev` çalıştırın. Dağıtıcı yalnız kurulumda gerekir. Her iki profilde de uygulamanın ve cüzdanın 10143 ağında olduğunu doğrulayın. Cüzdan menüsünden test tUSDC alın. Liderle agent ve dönem oluşturun. Katılımcıyla koşulları inceleyip katılın. Varsayılan asgari tutar için tek katılımcı 300 tUSDC yatırabilir.
-6. Aktivasyon, gerçek model kararı, varsa takas, kapanış ve talep makbuzlarını ayrı doğrulayın. Sabit fiyat yolunu ve geçmişi açıkça belirtin. Yerel prova ve E2E betikleri testnette çalışmaz. Dış sunum için web adresi, API ve sürekli çalışan özel worker gerekir.
+## Remaining work
 
+[Recording plan and narration](video/README.md) · [Evidence and deployment checklist](docs/submission.md)
 
-## Yayına geçiş
+Collect fresh Monad receipts for an unattended swap, an external decision, revocation, a second wallet joining, settlement and claims. Then verify a persistent deployment from another device. External DEX liquidity, production oracle protection, mainnet support and an independent security audit remain outside the demonstrated scope.
 
-`pnpm build` çıktısı `apps/web/dist` dizinindedir. Vercel isteğe bağlıdır. HTTPS üzerinden tek origin kullanın. SPA sayfalarını `index.html` dosyasına, `/api/*` isteklerini özel Node 24 servisine yönlendirin. Geliştirme sunucusunu, imzacıları veya Anvil RPC erişimini internete açmayın. Yayından önce API çağrılarına hız ve erişim sınırı ekleyin, strateji hazırlığında sahipliği doğrulayın, özel verilerin saklanma süresini belirleyin. API ve worker aynı kalıcı SQLite dosyasını görmeli. Worker için Apple Intelligence etkin Mac açık kalmalı. `pnpm model:build` ve `pnpm test:model` ile kontrol edin. Harici AI API anahtarı gerekmez.
+## Run from a Mac
 
-Yayın URL’sini ikinci cihazda gerçek test cüzdanıyla açın. Yalnız 10143 üzerinde fabrika, kasa, yayın, katılım, takas, kapanış ve hak ediş alındılarını ayrı kaydedin. Makbuz bağlantısı `https://testnet.monadscan.com/tx/<hash>` biçimindedir. Bekleme kararı ve simülasyon için işlem bağlantısı üretmeyin.
+The public repository contains source and reproducible tests. The operator runs the API and worker on the same awake Mac with a shared persistent runtime. No remote backend is required for this setup. A GitHub visitor can inspect the evidence or run the walkthrough independently. The repository grants no access to the operator's computer, wallet or signer.
 
-## Worker ve yerel ayarlar
+The homepage displays the [CoinGecko MON/USD reference](https://www.coingecko.com/en/coins/monad) with its observation time. A missing or stale response produces an unavailable state. Trades and claims use the test pair and realized test balances independently of this reference.
 
-Yeni kurulumda gerekirse `cp -n .env.example .env` çalıştırın. API, worker, dağıtım ve ağ kontrol komutları bu dosyayı okur. Terminal ortamı önceliklidir. Dosyaya yalnız ağ, açık adres, yerel imzacı URL’si, model seçeneği ve kota girin. Özel anahtar veya kurtarma kelimesi girmeyin. Varsayılan ağ 31337’dir.
+## Where RISKIN goes next
 
-Gemini 3.5 Flash-Lite için aşağıdaki ücretsiz proje adımlarını uygulayın. `.env` içinde `ENABLE_GEMINI=yes` ayarlayıp API ve worker’ı yeniden başlatın. Studio’da ilgili sürüm için Google’a gönderimi onaylayın. Hedef, kontrollü fiyatlar, test bakiyeleri ve limitler Google'a gider. Hassas bilgi girmeyin. Model seçimi ve izinler imzadan önce sürüme bağlanır. Onay aynı sürümün topluluk havuzlarında da geçerlidir. Eski sürümlerin sağlayıcısı değişmez. Model yanıt vermezse ilgili gözlem atlanır. Sağlayıcı otomatik değişmez.
+| Stage | What it unlocks |
+|---|---|
+| P1 · Evidence and resilience | Compare settled rounds by risk and duration, track worker health, and recover more gracefully when liquidity or a provider disappears. |
+| P2 · Python and TypeScript SDKs | Turn a trading rule into a typed agent integration, with context, permission checks and receipt tracking in one client. |
+| P2 · Model Context Protocol (MCP) | Let assistants inspect vault terms, simulate outcomes and explain verified transactions through read-only tools. Any future write access needs explicit authorization. |
+| P2 · More venues | Evaluate additional trading pairs with independent price checks, deeper liquidity and stress-tested exits. |
 
-İzole Anvil ve çalışan API ile `ENABLE_GEMINI=yes pnpm test:agent --flat --gemini` gerçek model ve kontrollü test piyasası kullanır. Sürekli worker’ı bu testte kapatın. Testnet üzerinde çalıştırmayın.
-
-### İsteğe bağlı model karşılaştırması
-
-Varsayılan karar sağlayıcısı Apple Foundation Models. `pnpm test:model` kontrollü üç örneği çalıştırır. Sırasıyla WAIT, 10 tUSDC alım ve 5 tMON satış beklentisini, gerçek seçimi ve süreyi raporlar. Bu örnekler genel model kalitesini veya getiriyi ölçmez.
-
-`pnpm test:model --compare` önce Apple, ardından aynı üç senaryoyla Gemini 3.8 Flash ve Gemini 3.5 Flash-Lite çalıştırır. En fazla altı dış istek gönderir. 3.8 Flash için düşük düşünme düzeyi kullanılır. Her isteğin süresi 25 saniyeyle sınırlıdır. `--flash-only` eklenirse Apple sonrasında yalnız 3.8 çalışır. Önceki 3.1 Flash-Lite için `--include-3.1` eklenirse üç ek istek yapılır. Cüzdan, özel strateji ve işlem imzası kullanılmaz. [Fiyatlar](https://aistudio.google.com/docs/pricing), [proje kotaları](https://aistudio.google.com/rate-limit) ve [veri koşulları](https://ai.google.dev/gemini-api/terms) değişebilir. Komut projenin faturalandırma durumunu doğrulayamaz.
-
-1. Faturalandırması kapalı Free Tier projesini doğrulayın.
-2. Repo kökünde Git dışında kalan `.env.gemini.local` dosyasını yalnız hesap sahibinin okuyup yazabileceği izinlerle oluşturun. Anahtarı sadece bu dosyada `GEMINI_API_KEY=` sonuna ekleyin. Ücretsiz projeyi doğruladıysanız ayrı satıra `GEMINI_FREE_TIER_CONFIRMED=yes` yazın.
-3. `pnpm test:model --compare` çalıştırın. Yerel dosya yoksa iki değişken de aynı terminal ortamından alınır. Anahtarı karşılaştırma komutu ve açıkça onaylanan Gemini sürümleri için worker okur. Anahtarı sohbete, Git'e veya Vite yapılandırmasına eklemeyin.
-
-Onay veya anahtar yoksa Gemini atlanır ve karşılaştırma eksik sonuçla çıkar. Sağlayıcı hatasında aynı çağrı tekrarlanmaz. Karşılaştırma sonucu otomatik emir oluşturmaz ve mevcut agentın sağlayıcısı değişmez.
+These are roadmap items. The current external interface is the [REST API and Python example](examples/external-agent/README.md).

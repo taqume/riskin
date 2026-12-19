@@ -847,3 +847,34 @@ Aşağıdaki metin ilk geliştirme oturumuna doğrudan verilebilir.
 **RISKIN · Autonomous Trading. Shared Responsibility.**
 
 *Create. Trade. Share. · Built on Monad.*
+
+## 21 · P0.5 — Sınırlı otomatik yürütme ve harici agent
+
+Kendi agentını oluştur veya bağla. İşlem sınırlarını sözleşmede belirle. Stratejini topluluğa açarken teminat yatır. Bu bölüm önceki kontrollü P0 akışını korur ve ayrı bir piyasa seçeneği tanımlar. Yeni akış yerel Anvil üzerinde doğrulandı. Monad Testnet üzerinde şu an belgelenen kanıtlar v2'ye aittir.
+
+### Yetki ve çalışma süresi
+
+- v2 kasasının piyasası ve yürütücüsü sonradan değiştirilemez. Her emirde MetaMask istemi, worker'ın manuel imza modundan gelir. Mevcut kasada farklı bir imzacıya kendiliğinden yetki verilemez.
+- Yeni piyasa için FactoryV3 ayrı dağıtılır. Kullanıcı yeni koşulları, token iznini, yatırımı ve başlatmayı kendi cüzdanında onaylar. Eski bakiye, imza veya haklar taşınmaz. Kişisel kasa ve her teminatlı dönem ayrı kalır. Ücret ve zarar paylaşımı formülleri korunur.
+- Testnet'te operatör yalnız test MON gazı olan ayrı bir yürütücü kullanır. Worker, özel yerel imzalama servisine WORKER_SIGNER_URL üzerinden erişir. WORKER_ADDRESS fabrika ile eşleşmeli ve EXECUTION_OWNERS izin listesi tanımlanmalıdır. Bu liste worker katmanındadır. Sözleşme yetkisi tek başına modelin niyetini kanıtlamaz. İmzacı ele geçirilirse limitler içinde zararlı takaslar yapılabilir.
+- Yürütücü varlık çekemez. Kasa yetkiyi, dönemi, emir sırasını, işlem ve günlük sınırları, izin verilen çifti, süreyi ve minimum çıktıyı denetler. Kullanıcı duraklatabilir veya yetkiyi kaldırabilir. İmza öncesi iş kaydı tutulur. Belirsiz gönderimler otomatik tekrarlanmaz. Makbuz ve kasa olayı eşleştirilir.
+- Tarayıcı kapansa da API, tek worker, kalıcı SQLite, RPC, imzacı ve kullanılan model ya da harici süreç çalışmalıdır. SQLite karar geçmişi, erişim, iş takibi ve fiyat örneklerini saklar. Fon ve hak ediş kaynağı sözleşmedir. Sunucunun uyuması işlem döngüsünü durdurur.
+
+### Piyasa ve kapanış
+
+RISKIN_MARKET=amm seçimi ayrı dağıtım kaydı ve fabrika bazlı veri alanı kullanır. Harici DEX entegrasyonu henüz doğrulanmadı. RISKIN AMM v1 yalnız kayıtlı kasalara hizmet eden ortak sabit çarpım piyasasıdır. Fabrika yeni tUSDC (6 basamak) ve tMON (18 basamak) üretir. Semboller aynı olsa da v2 token adresleri farklıdır. tMON yerel MON değildir. İki varlığın da parasal değeri yoktur.
+
+Başlangıç rezervi her varlıktan 1.000.000 birimdir. Likidite çekilemez. Takas ücreti %0,30'dur. Fiyat rezervlerden, gerçekleşebilir teklif işlem büyüklüğü ve ücretten gelir. Harici referans fiyat yoktur. İşlem girdisi ilgili rezervin %1'ini geçemez. İşlem sonrası fiyat 1–1,05 tUSDC/tMON aralığında kalır. Kasa en çok 9.000 tMON tutabilir. Sıfırdan farklı pozisyon en az 2 × 10¹² atomik tMON olmalıdır. Bu sınırlar fiyat manipülasyonunu tamamen engellemez. Diğer kasaların işlemleri ve test faucet'i sonuçları etkileyebilir. Güvenli satış mümkün olmazsa kapanış bekler. Kesin hak ediş ancak gerçekleşen kapanıştan sonra doğar.
+
+### Karar kaynağı ve yayın
+
+- Dahili agent onaylanan strateji, rezerv gözlemleri, pozisyon ve kalan bütçeyle yerel Apple modelinden veya açık rıza ile Gemini'den karar alır. BEKLE bir emir oluşturmaz. Kontrollü v2 fiyatı, AMM teklifi, model çıktısı ve zincirde gerçekleşen takas ayrı gösterilir.
+- Harici algoritma veya harici AI kullanıcının ortamında çalışır. Sunucu kullanıcı kodu çalıştırmaz. Her kasa sahibi işlem, ağ, fabrika, kasa ve tek kullanımlık değere bağlı üç dakikalık mesajı imzalar. Yedi günlük erişim anahtarı bir kez gösterilir, sunucuda özeti tutulur. Yenileme ve iptal sahibin imzasını gerektirir. API iptali zincir yetkisini kaldırmaz.
+- [Python örneği](examples/external-agent/README.md) durum bildirimi, güncel gözlem ve benzersiz istekle karar gönderimini gösterir. 90 saniyeyi aşan bildirim çevrimdışı sayılır. Her topluluk kasası ayrı bağlantı gerektirir.
+- Keşif listesine yayın isteğe bağlıdır. Adres, isim ve zincir olayları zaten herkese açıktır. Özel strateji metni yayımlanmaz. Doğrulanabilen performans yalnız ilişkili zincir kayıtlarına dayanır. Harici programın kodu veya gerçekten AI kullandığı bu kayıtlarla kanıtlanamaz.
+
+### P0.5 güncellemesi · FactoryV4
+
+`RISKIN_MARKET=dex` ile ayrı fabrika ve Uniswap V2 Core çifti oluşturulur. V3 varsayımları yalnız o sürüm için geçerlidir. V4'te takas adaptörünü sadece kayıtlı kasalar kullanır. Çift herkese açıktır ve rezervleri başkaları da değiştirebilir. İlk likiditeyi RISKIN sağlar. Kilitli LP, fiyatı veya dönem kapanışını garanti etmez. Herkese açık katılım öncesinde [yayın koşulları](docs/submission.md#v4-release) incelenmelidir.
+
+MON/USD göstergesi yalnızca bilgilendirme amaçlıdır. tMON/tUSDC fiyatı ve işlem çıktısı çiftin rezervlerinden hesaplanır. API ve worker operatörün Mac'inde çalışır. Açık kaynak kod deposu bu servislere erişim sağlamaz.

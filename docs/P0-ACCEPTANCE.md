@@ -1,6 +1,6 @@
 # P0 kabul kaydı
 
-Yerel kapsam Node 24, pnpm 11, Solidity 0.8.30, Foundry 1.7.1, Anvil 31337, Chromium ve Apple Foundation Models. Sözleşme ABI v2. Aşağıda geçen her makbuz yereldir. Monad Testnet 10143 üzerinde yalnız RPC okuması yapıldı. Dış kabul açık.
+Yerel kapsam Node 24, pnpm 11, Solidity 0.8.30, Foundry 1.7.1, Anvil 31337, Chromium ve Apple Foundation Models. Sözleşme ABI v2. Testnet bölümü dışındaki makbuzlar yereldir. Dış kabul açık.
 
 19 Aralık 2026 yerel doğrulamasında 18 Foundry testi (üç fuzz testi 256’şar örnek, invariant 64 koşu ve 2.048 çağrı), 33 Node testi ve 11 Chromium testi geçti. Tip kontrolü, lint, sözleşme derlemesi ve üretim web derlemesi başarılı. v2 için eski oturumdan ayrı Anvil, API ve web önizlemesi kullanıldı. Son salt okunur testnet kontrolünde blok 89.445.273 ve `rolesConfigured=false` görüldü.
 
@@ -32,7 +32,7 @@ Yerel kapsam Node 24, pnpm 11, Solidity 0.8.30, Foundry 1.7.1, Anvil 31337, Chro
 * Tarayıcı cüzdan testleri EIP-1193 test sağlayıcısı aracılığıyla gerçek Anvil işlemleri imzalar. Harici cüzdan eklentisi veya fiziksel telefon kapsamı açık.
 * İki sabit fiyat yolu ve otomatik model kararları ayrı deneylerdir. Model her çalışmada aynı yönü seçmek zorunda değildir. Kapanış satışı sözleşmenin işidir.
 * Vade sözleşme zamanına bağlıdır. Foundry bu nedenle block-timestamp uyarıları verir. İnvariant testinde seçili hedefler için zorunlu olmayan keşif çağrılarında uyarı görülebilir. Ayrı güvenlik denetimi yapılmadı.
-* Monad Testnet dağıtımı, imzalanmış testnet takası ve web yayını gerçekleşmeden P0 geçmez. P1 ve P2 açık kaldı.
+* İmzalanmış testnet takası ve web yayını gerçekleşmeden P0 geçmez. P1 ve P2 açık kaldı.
 
 
 ## Yerel model kanıtı
@@ -83,3 +83,7 @@ Son doğrulamada 37 Node ve 11 Chromium testi, tip kontrolü, lint ve üretim de
 ## Gemini worker
 
 19 Aralık 2026. İzole Anvil üzerinde ilk Gemini 3.5 Flash-Lite denemesinde alım gerçekleşti. İkinci gözlemde model yanıtı alınamadığı için test başarısız oldu. Worker o gözlemde emir vermedi. Ayrı tekrar testinde gerçek model kontrollü fiyatla BUY 10 tUSDC ve iki HOLD kararı verdi. Sadece ilk karar takas üretti. Yerel makbuz `0xe3a34b573eb8956a2440f7068eb017ffc4ec585c342153f15165d6e17d5507f6`. Karar özeti, yeniden başlatma, yetki iptali ve çekim doğrulandı. Testnet işlemi yapılmadı.
+
+## Monad Testnet · 19 Aralık 2026
+
+Monad Testnet 10143 üzerinde [Factory v2](https://testnet.monadscan.com/address/0x5a42eBD3022d5F70fefB7379D956f20fDE52ff05) [89472552 numaralı blokta oluşturuldu](https://testnet.monadscan.com/tx/0xd9368e63ec472c4865c51ed1d56752bff3cb911566b62a4254380dae3f81aa50). Gönderen, oluşturma verisi ve worker adresi kontrol edildi. Explorer kaynak kodu doğrulaması yapılmadı. 42 Node testi ve 7 temsili tarayıcı imza senaryosu geçti. Testnet üzerinde kişisel kasa, model kararı, ayrı teminatlı dönem, katılım, sınır reddi, takas ve iki yönde hak ediş henüz doğrulanmadı.

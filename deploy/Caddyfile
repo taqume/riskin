@@ -1,0 +1,23 @@
+# Example for an operator-managed persistent host. Never proxy a signer.
+{$RISKIN_DOMAIN} {
+  root * {$RISKIN_DIST}
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    X-Frame-Options DENY
+  }
+  @read {
+    method GET
+    path /api/mon-usd /api/state /api/health /api/v1/agents /api/v1/agents/*/status
+  }
+  handle @read {
+    reverse_proxy 127.0.0.1:8789
+  }
+  handle /api/* {
+    respond 403
+  }
+  handle {
+    try_files {path} /index.html
+    file_server
+  }
+}
