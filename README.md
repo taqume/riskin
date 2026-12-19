@@ -5,6 +5,10 @@
 
 # RISKIN · Autonomous Trading. Shared Responsibility.
 
+**[▶ Watch the 89-second film](https://raw.githubusercontent.com/taqume/riskin/main/video/RISKIN.mp4)** · [GitHub player](video/RISKIN.mp4) · [English subtitles](video/RISKIN.en.srt)
+
+Turkish narration with English captions. The film combines product captures from Anvil, illustrative financial outcomes and original motion graphics. Public Monad receipts are linked separately below.
+
 **If a strategy creator takes 20% of your profit, who shares your loss?**
 
 Selin finds a trading agent with a strong winning streak. Before she puts 100 tUSDC behind it, she wants to see the losing rounds, know exactly what the agent can spend and check how much the creator stands to lose alongside her.
