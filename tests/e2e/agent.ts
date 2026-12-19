@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { type Address, type Abi, parseEventLogs } from 'viem'
 import { rpc, chain, manifest, signer, confirmed } from '../../packages/chain/node.ts'
 import { FactoryAbi, TestAssetAbi, VaultAbi } from '../../packages/chain/abi.ts'
@@ -9,7 +9,7 @@ import { store } from '../../database/store.ts'
 assert.equal(chain.id, 31337)
 const m = await manifest(),
   { account, wallet } = await signer(6)
-const url = 'http://127.0.0.1:8787/api/'
+const url = 'http://127.0.0.1:'+(process.env.PORT??8787)+'/api/'
 const post = async (path: string, value: unknown) =>
   fetch(url + 'strategy/' + path, {
     method: 'POST',
@@ -19,7 +19,7 @@ const post = async (path: string, value: unknown) =>
 const gemini = process.argv.includes('--gemini')
 const strategy = {
   ...(gemini ? { cloudConsent: 'gemini-3.5-flash-lite' } : {}),
-  goal: process.argv.includes('--flat')
+  goal: m.amm ? 'Buy 10 tUSDC of tMON on a flat price.' : process.argv.includes('--flat')
     ? 'Buy 10 tUSDC of tMON on a flat price.'
     : 'Use your tMON balance to decide. With no tMON buy 10 tUSDC. With 10 tMON sell 5 tMON. With 5 tMON wait for new prices.',
   name: 'Flat entry',
@@ -50,6 +50,14 @@ const r = await send(m.factory, FactoryAbi, 'create', [
 const address = parseEventLogs({ abi: FactoryAbi, logs: r.logs, eventName: 'VaultCreated' })[0].args.vault
 await send(m.usdc, TestAssetAbi, 'approve', [address, 100000000n])
 await send(address, VaultAbi, 'deposit', [100000000n])
+if(m.amm){
+  // Observe actual reserve prices before trading, without fabricating samples.
+  for(let i=0;i<2;i++){
+    tick()
+    await rpc.request({method:'evm_increaseTime',params:[60]} as never)
+    await rpc.request({method:'evm_mine'} as never)
+  }
+}
 await send(address, VaultAbi, 'start')
 const read = async () => {
   const response = await (await fetch(url + 'state?account=' + account)).text()
@@ -59,7 +67,39 @@ const read = async () => {
 function tick() {
   execFileSync(process.execPath, ['apps/worker/main.ts', '--once'], { stdio: 'inherit' })
 }
-tick()
+const browserProbe = m.amm && process.env.RISKIN_BROWSER_PROBE === '1'
+async function inspectVault(hash?: string) {
+  const { chromium } = await import('@playwright/test')
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    page.setDefaultTimeout(10000)
+    await page.goto('http://127.0.0.1:14187/agents/' + address)
+    await page.locator('main h1').filter({ hasText: strategy.name }).waitFor()
+    if (hash) await page.locator('main [title^="' + hash + '"]').first().waitFor()
+  } finally {
+    await browser.close()
+  }
+}
+if (browserProbe) {
+  await inspectVault()
+  const worker = spawn(process.execPath, ['apps/worker/main.ts'], { stdio: 'inherit' })
+  const exited = new Promise<void>((resolve, reject) => {
+    worker.once('error', reject)
+    worker.once('exit', () => resolve())
+  })
+  try {
+    const deadline = Date.now() + 90000
+    while (Date.now() < deadline && worker.exitCode === null) {
+      const ai = (await read()).activity.find(x => x.source === 'AI')
+      if (ai && ['Confirmed', 'Rejected', 'Skipped'].includes(ai.status)) break
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+  } finally {
+    worker.kill('SIGTERM')
+    await exited
+  }
+} else tick()
 const history = await read()
 console.log(
   address,
@@ -80,7 +120,7 @@ if (decision.hash) {
       (x) => x.source === 'Chain' && x.hash === decision.hash && x.decisionId === decision.decisionId,
     ),
   )
-  const s = store(m.factory)
+  const s = store(m.factory,m.amm)
   const original = s.db.prepare('SELECT activity FROM jobs WHERE vault=?').get(address)
   const replace = s.db.prepare('UPDATE jobs SET activity=? WHERE vault=?')
   try {
@@ -109,10 +149,29 @@ if (decision.hash) {
     false,
   )
 }
+if(m.amm){
+ assert.equal(decision.marketSource,m.pair?'Uniswap V2 Core':'RISKIN AMM v1')
+ assert.equal(decision.status,'Confirmed','Actual model did not execute a trade')
+ assert.equal(decision.action,'BUY')
+ assert.ok(history.base !== '0' && BigInt(history.cash)<100000000n)
+}
 const before = await details(address, await rpc.getBlockNumber())
 tick()
 const after = await read()
 assert.equal(after.activity.filter((x) => x.source === 'AI').length, 1)
+if(m.amm){
+ assert.ok(after.activity.some(x=>x.source==='AI'&&x.verifiedContent&&x.hash===decision.hash))
+ assert.equal((await details(address,await rpc.getBlockNumber())).l.nonce,before.l.nonce)
+ if (browserProbe) {
+   await inspectVault(decision.hash)
+   console.log('Closed Chromium before execution and matched receipt after reopening')
+ }
+ await send(address,VaultAbi,'revoke')
+ await send(address,VaultAbi,'withdraw')
+ console.log('AMM Apple model execution + recovery confirmed',decision.hash)
+ process.exit(0)
+}
+
 assert.equal(after.activity.find((x) => x.source === 'AI')?.hash, decision.hash)
 assert.equal((await details(address, await rpc.getBlockNumber())).l.nonce, before.l.nonce)
 // A second real inference sees the post-trade balance. Its direction is not scripted.

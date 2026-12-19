@@ -32,8 +32,8 @@ test('anonymous navigation, responsive layouts and simulator on controlled histo
   })) {
     await page.goto(path)
     await expect(page.locator('main h1').first().or(page.locator('main h2').first()).first()).toBeVisible()
-    await expect(page.getByText('Local network', { exact: false }).first()).toBeAttached()
-    await expect(page.locator('.env-strip')).toContainText('Local Anvil')
+    await expect(page.locator('.env-strip')).toHaveCount(0)
+    await expect(page.locator('header .btn-primary')).toHaveAttribute('title', 'Local Anvil (31337)')
     if (name === 'activity') await expect(page.getByText(/Historical simulation at block/)).toBeVisible()
     if (name === 'settlement') {
       await expect(page.getByRole('region', { name: 'Historical payouts' })).toContainText('84 tUSDC')

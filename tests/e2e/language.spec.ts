@@ -54,7 +54,8 @@ test('TR screens fit six sizes, show actual history and filter pools', async ({ 
     profile: '/profiles/' + loss.owner,
   })) {
     await page.goto(path)
-    await expect(page.locator('.env-strip')).toContainText('Yerel Anvil')
+    await expect(page.locator('.env-strip')).toHaveCount(0)
+    await expect(page.locator('header .btn-primary')).toHaveAttribute('title', 'Yerel Anvil (31337)')
     await expect(page.locator('main h1,main h2').first()).toBeVisible()
     if (name === 'discover') {
       await page.getByRole('searchbox').fill('Rehearsal')
