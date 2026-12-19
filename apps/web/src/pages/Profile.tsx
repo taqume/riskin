@@ -39,8 +39,8 @@ export function Profile({ address }: { address: string | null }) {
   if (!state)
     return (
       <div className="panel">
-        <Empty title={t('Profile unavailable', 'Profil yüklenemedi')}>
-          {t('Chain state could not be read.', 'Zincir verileri alınamadı.')}
+        <Empty title={t('No records yet', 'Henüz kayıt yok')}>
+          {t('Agents and results for this wallet appear here.', 'Bu cüzdanın agentları ve sonuçları burada görünür.')}
         </Empty>
       </div>
     )

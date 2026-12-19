@@ -204,7 +204,7 @@ function AgentDirectory() {
 }
 
 export function Discover() {
-  const { state, loading, loadError } = useApp()
+  const { state, loading } = useApp()
   const { query: params } = useLocation()
   const showAgents = !!state?.amm && params.get('tab') === 'agents'
   const now = useNow()
@@ -281,9 +281,7 @@ export function Discover() {
       </div>
       {loading && !state ? (
         <LoadingBlock rows={4} />
-      ) : !state ? (
-        <Empty title={loadError?.includes('Zincir') || loadError?.includes('index') ? t('Pool records unavailable','Havuz kayıtları alınamadı') : t('Connection unavailable','Bağlantı kurulamadı')} />
-      ) : !rounds.length ? (
+      ) : !state || !rounds.length ? (
         <Empty title={t('No community pools yet','Henüz topluluk havuzu yok')} actions={<Link className="btn" to="/#how">{t('How pools work','Havuzlar nasıl çalışır?')}</Link>}>
           {t('Create an agent, then back a separate round with your own collateral.','Bir agent oluştur, ardından kendi teminatınla ayrı bir dönem aç.')}
         </Empty>

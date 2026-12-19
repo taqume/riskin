@@ -337,15 +337,14 @@ function Banners() {
           )}
         </div>
       )}
-      {loadError && (
+      {/* Without any snapshot the static showcase stays quiet; pages show their own empty states. */}
+      {loadError && state && (
         <div className="banner" data-tone="loss" role="alert">
           <CircleExclamationPoint size={15} aria-hidden />{' '}
-          {state
-            ? t(
-                'Showing the last verified snapshot. Signing paused.',
-                'Son doğrulanan kayıt gösteriliyor. İmzalar geçici olarak kapalı.',
-              )
-            : t('Could not read chain state', 'Zincir verileri alınamadı')}
+          {t(
+            'Showing the last verified snapshot. Signing paused.',
+            'Son doğrulanan kayıt gösteriliyor. İmzalar geçici olarak kapalı.',
+          )}
           {' '}{loadError}
           <button type="button" className="btn btn-ghost btn-sm" disabled={retrying}
             onClick={async () => {

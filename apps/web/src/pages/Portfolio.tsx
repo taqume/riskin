@@ -73,8 +73,8 @@ export function Portfolio() {
       <>
         {head}
         <div className="panel">
-          <Empty title={t('Balances unavailable', 'Bakiyeler yüklenemedi')}>
-            {t('Chain state could not be read.', 'Zincir verileri alınamadı.')}
+          <Empty title={t('No positions yet', 'Henüz pozisyon yok')}>
+            {t('Your positions appear here once you join a strategy.', 'Bir stratejiye katıldığında pozisyonların burada görünür.')}
           </Empty>
         </div>
       </>
