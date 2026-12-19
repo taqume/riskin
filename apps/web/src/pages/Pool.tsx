@@ -35,6 +35,8 @@ import {
 import { Simulator } from '../components/Simulator.tsx'
 import { CollateralCard, PermissionReview, SettlementStatement, Timeline } from '../components/Trust.tsx'
 import { timing } from './Discover.tsx'
+import { AgentAccess, AmmNote, AmmTerms } from '../components/Connect.tsx'
+import { kindLabel } from '../lib/agents.ts'
 
 type Tab = 'overview' | 'live' | 'settlement'
 
@@ -88,7 +90,9 @@ export function PoolPage({ id, tab }: { id: string; tab: Tab }) {
               {t('Leader', 'Lider')} · {v.owner.slice(0, 6)}…{v.owner.slice(-4)}
             </Link>
             <span>
-              {v.modelBound ? (v.decisionModel ?? t('AI agent', 'AI agent')) : t('Controlled test', 'Kontrollü test')} · tMON/tUSDC
+              {v.external
+                ? kindLabel(v.external)
+                : v.modelBound ? (v.decisionModel ?? t('AI agent', 'AI agent')) : t('Controlled test', 'Kontrollü test')} · tMON/tUSDC
             </span>
           </div>
         </div>
@@ -223,18 +227,25 @@ function Overview({ v }: { v: Vault }) {
                 <dt>{t('Trading ends', 'İşlem biter')}</dt>
                 <dd className="num">{dateTime(v.endsAt)}</dd>
               </div>
-              <div>
-                <dt>{t('Scenario price', 'Senaryo fiyatı')}</dt>
-                <dd className="num">
-                  {t('1.00', '1,00')} → {v.up ? t('1.50', '1,50') : t('0.50', '0,50')}{' '}
-                  {t('tUSDC per tMON', 'tUSDC / tMON')}
-                </dd>
-              </div>
+              {!state?.amm && (
+                <div>
+                  <dt>{t('Scenario price', 'Senaryo fiyatı')}</dt>
+                  <dd className="num">
+                    {t('1.00', '1,00')} → {v.up ? t('1.50', '1,50') : t('0.50', '0,50')}{' '}
+                    {t('tUSDC per tMON', 'tUSDC / tMON')}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>{t('Ticket · protocol share', 'Bilet · protokol payı')}</dt>
                 <dd>{t('None', 'Yok')}</dd>
               </div>
             </dl>
+            {state?.amm && (
+              <div style={{ marginTop: 'var(--s4)' }}>
+                <AmmTerms />
+              </div>
+            )}
             <details style={{ marginTop: 'var(--s3)' }}>
               <summary className="subtle" style={{ fontSize: 'var(--fs-xs)', cursor: 'pointer' }}>
                 {t('Contracts', 'Sözleşmeler')}
@@ -259,11 +270,19 @@ function Overview({ v }: { v: Vault }) {
                   </dd>
                 </div>
                 <div>
-                  <dt>{t('Scenario adapter', 'Senaryo adaptörü')}</dt>
+                  <dt>{state?.amm ? t('Market', 'Piyasa') : t('Scenario adapter', 'Senaryo adaptörü')}</dt>
                   <dd>
                     <Addr value={v.market} chainId={chainId} />
                   </dd>
                 </div>
+                {state?.amm && (
+                  <div>
+                    <dt>{t('Shared AMM', 'Ortak AMM')}</dt>
+                    <dd>
+                      <Addr value={state.amm} chainId={chainId} />
+                    </dd>
+                  </div>
+                )}
                 {state && (
                   <>
                     <div>
@@ -282,17 +301,24 @@ function Overview({ v }: { v: Vault }) {
                 )}
               </dl>
             </details>
-            <p className="subtle" style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--s3)' }}>
-              {t(
-                'Token transfers are real test transfers; the price path is fixed at publish. Not live AI performance.',
-                'Test tokenları zincirde aktarılır. Fiyat senaryosu havuz açılırken sabitlenir. Gerçek piyasa performansını göstermez.',
-              )}
-            </p>
+            {state?.amm ? (
+              <div style={{ marginTop: 'var(--s3)' }}>
+                <AmmNote />
+              </div>
+            ) : (
+              <p className="subtle" style={{ fontSize: 'var(--fs-xs)', marginTop: 'var(--s3)' }}>
+                {t(
+                  'Token transfers are real test transfers; the price path is fixed at publish. Not live AI performance.',
+                  'Test tokenları zincirde aktarılır. Fiyat senaryosu havuz açılırken sabitlenir. Gerçek piyasa performansını göstermez.',
+                )}
+              </p>
+            )}
           </div>
         </details>
       </div>
       <aside className="sticky-col stack">
         <ActionPanel v={v} now={now} />
+        {state?.amm && <AgentAccess v={v} />}
       </aside>
     </div>
   )
@@ -490,10 +516,18 @@ function ActionPanel({ v, now }: { v: Vault; now: number }) {
                 <dt>{t('Fixed pair', 'Sabit parite')}</dt>
                 <dd>tMON / tUSDC</dd>
               </div>
-              <div>
-                <dt>{t('Controlled price', 'Senaryo fiyatı')}</dt>
-                <dd>{v.up ? t('1.00 → 1.50', '1,00 → 1,50') : t('1.00 → 0.50', '1,00 → 0,50')}</dd>
-              </div>
+              {state?.amm ? (
+                <div>
+                  <dt>{t('Market', 'Piyasa')}</dt>
+                  <dd>{state.liquidity ? 'Uniswap V2 Core' : 'RISKIN AMM'} · {t('0.30% fee','%0,30 ücret')}</dd>
+                  {state.liquidity && <dd>{t('Reserves','Rezervler')} · {units(state.liquidity.cash)} tUSDC / {units(state.liquidity.base,18)} tMON</dd>}
+                </div>
+              ) : (
+                <div>
+                  <dt>{t('Controlled price', 'Senaryo fiyatı')}</dt>
+                  <dd>{v.up ? t('1.00 → 1.50', '1,00 → 1,50') : t('1.00 → 0.50', '1,00 → 0,50')}</dd>
+                </div>
+              )}
               <div>
                 <dt>{t('Limited cover', 'Sınırlı teminat')}</dt>
                 <dd>
@@ -762,12 +796,17 @@ function Live({ v }: { v: Vault }) {
   const g = ['cancelled', 'joining', 'starting'].includes(p) ? null : grossBps(big(v.total), est)
   const age = loadedAt ? (Date.now() - loadedAt) / 1000 : 0
   const ai = v.activity.filter((a) => a.source === 'AI')
-  const scenario = !v.modelBound || v.activity.some((a) => a.source === 'Scenario')
+  const scenario = state?.amm
+    ? v.activity.some((a) => a.source === 'Scenario')
+    : !v.modelBound || v.activity.some((a) => a.source === 'Scenario')
   return (
     <div className="split pool-overview">
       <div className="stack-lg">
         <div className="stats">
-          <Stat label={t('Price · scenario', 'Fiyat · senaryo')} hint={t('tUSDC per tMON', 'tUSDC / tMON')}>
+          <Stat
+            label={state?.amm ? t('Price · AMM spot', 'Fiyat · AMM spot') : t('Price · scenario', 'Fiyat · senaryo')}
+            hint={t('tUSDC per tMON', 'tUSDC / tMON')}
+          >
             <span className="num">{units(v.price, 6, 4)}</span>
           </Stat>
           <Stat label={t('tUSDC held', 'Tutulan tUSDC')}>
@@ -820,7 +859,11 @@ function Live({ v }: { v: Vault }) {
           <dl className="kv">
             <div>
               <dt>{t('Market', 'Piyasa')}</dt>
-              <dd>{t('Controlled scenario · tMON/tUSDC', 'Kontrollü senaryo · tMON/tUSDC')}</dd>
+              <dd>
+                {state?.amm
+                  ? t('RISKIN shared AMM · tMON/tUSDC', 'RISKIN ortak AMM · tMON/tUSDC')
+                  : t('Controlled scenario · tMON/tUSDC', 'Kontrollü senaryo · tMON/tUSDC')}
+              </dd>
             </div>
             <div>
               <dt>{t('Chain state read', 'Zincir okuması')}</dt>
@@ -846,7 +889,14 @@ function Live({ v }: { v: Vault }) {
               <dt>{t('AI decisions', 'AI kararları')}</dt>
               <dd className="num">{ai.length}</dd>
             </div>
+            {state?.amm && (
+              <div>
+                <dt>{t('External decisions', 'Harici kararlar')}</dt>
+                <dd className="num">{v.activity.filter((a) => a.source === 'External').length}</dd>
+              </div>
+            )}
           </dl>
+          {state?.amm && <AmmNote />}
           {scenario && (
             <Notice tone="warn">
               {t(

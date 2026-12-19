@@ -1,8 +1,10 @@
 // Only translate known API / protocol messages. Never rewrite a user's strategy or name.
-import { language } from './i18n.ts'
+import { rpcError } from '../../../../packages/chain/rpcError.ts'
+import { language, t } from './i18n.ts'
 
 const translations = new Map(
   Object.entries({
+    'Chain or index unavailable. Retry.': 'Zincir verileri henüz alınamadı. Biraz bekleyip sayfayı yenile.',
     'What should the agent do?': 'Agent ne yapmalı?',
     'How much tUSDC will you deposit?': 'Kaç tUSDC yatıracaksın?',
     'Maximum per buy?': 'Tek alım sınırı ne olsun?',
@@ -65,6 +67,7 @@ const translations = new Map(
     Signing: 'İmzalanıyor',
     Uncertain: 'Belirsiz',
     'Historical on-chain record': 'Geçmiş zincir kaydı',
+    'Manual signature declined or expired': 'İmza reddedildi veya onay süresi doldu',
     'Model request timed out': 'Model yanıtı zaman aşımına uğradı',
     'Checking data and model': 'Veri ve model kontrol ediliyor',
     'Policy check unavailable': 'Emir kuralları doğrulanamadı',
@@ -108,4 +111,23 @@ export function message(text: string): string {
     )
     .replace(/^Registered version /, 'Kayıtlı sürüm ')
     .replace(/^Controlled price · /, 'Kontrollü fiyat · ')
+}
+
+export function walletError(error: unknown): string {
+  const { code, text, limited } = rpcError(error)
+  const id = code === undefined ? '' : ' (' + code + ')'
+  if (limited)
+    return t(
+      `RPC${id} request limit reached. Wait 15 seconds and check activity before retrying.`,
+      `RPC${id} istek sınırına ulaşıldı. 15 saniye bekle ve tekrar denemeden önce işlem geçmişini kontrol et.`,
+    )
+  if (code === 4001 || /user rejected/i.test(text)) return 'User rejected'
+  if (code === -32002)
+    return t('Open your wallet to review the pending request.', 'Bekleyen isteği incelemek için cüzdanı aç.')
+  if (/insufficient funds/i.test(text)) return 'Insufficient funds'
+  if (/unauthorized/i.test(text)) return 'Unauthorized'
+  if (/revert/i.test(text))
+    return t('Contract rejected the action. Refresh the vault.', 'Sözleşme işlemi reddetti. Kasa durumunu yenile.') + id
+  return t('Wallet RPC error', 'Cüzdan RPC hatası') + id +
+    t('. Check the network and wallet activity.', '. Ağı ve cüzdan geçmişini kontrol et.')
 }

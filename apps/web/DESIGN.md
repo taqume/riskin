@@ -1,12 +1,12 @@
 # RISKIN web · design system (P0)
 
-Dark surfaces, a single primary action and a short explanation lead each task. Use violet for brand, selection, actions and creator collateral. Reserve tabular density for decisions involving money.
+Light or dark surfaces, a single primary action and a short explanation lead each task. Use violet for brand, selection, actions and creator collateral. Reserve tabular density for decisions involving money.
 
 ## Language and disclosure
 
 - Start in Turkish. Keep the TR / EN buttons in the header at every width. Save `riskin.language` locally and preserve the current route, form, connected account and simulator when toggling.
 - `lib/i18n.ts` controls locale. Use `lib/format.ts` for human-readable dates, decimals and rates. Keep atomic values, contract calls and user-authored strategies intact. `lib/messages.ts` translates known provider messages only.
-- Home pairs the official slogan or its Turkish translation with two paths and one interactive simulation. The dial represents the split of a hypothetical 100 tUSDC investment. Include numeric signs and a text breakdown for people who cannot distinguish its colors.
+- Home pairs the localized creator risk-sharing headline with two paths and one interactive simulation. The dial represents the split of a hypothetical 100 tUSDC investment. Include numeric signs and a text breakdown for people who cannot distinguish its colors.
 - Discover exposes one searchable, filtered list, six rows at a time. Open rounds come first, then active rounds and history. Never rank by yield.
 - Studio asks for a name and goal, then missing limits, then explicit review. On the pool overview, keep detailed permissions expandable and show the fixed market, cover limit, fee, cancellation time and lock terms at confirmation.
 
@@ -15,6 +15,14 @@ Dark surfaces, a single primary action and a short explanation lead each task. U
 - `src/components.css`: signature components and page layouts.
 - `src/components/ui.tsx`: Amount, Delta, Addr (copy + explorer + full value in title), TxLink, Status, Notice, Field, TextInput, Segmented, Check2, Meter, Empty, Skeleton, Modal (native `<dialog>`), Stat.
 - `src/components/Simulator.tsx` (A), `src/components/Trust.tsx` (B, C, D, E), `src/components/Shell.tsx` (nav, wallet, network, banners, tx dialog).
+
+## Appearance and navigation
+
+Use the system preference until a visitor chooses light or dark. Read `riskin.theme` before first paint. `src/components/Theme.tsx` follows OS changes in system mode. `src/refine.css` maps light surfaces to #F7F8FC and #FFFFFF with #181727 text, #6335E7 actions, #00724E gains and #B32640 losses. Use the supplied wordmark for each surface.
+
+Guests can discover, draft and explore the mechanism. After connection show personal destinations. Keep creator URLs public. Put network disclosures in the wallet and signing flow. Keep unconfirmed hashes recoverable across disconnection.
+
+The six homepage sections share one return input. Use `src/pages/showcase.css` for the scroll narrative. Use three step buttons to update one illustration in place. Fit each chapter between the navigation bars. Allow extra space for expanded explanations and browser zoom. Keep examples labeled and reveal content immediately under reduced motion.
 
 ## Tokens
 | Group | Values |
@@ -30,7 +38,7 @@ Dark surfaces, a single primary action and a short explanation lead each task. U
 | Breakpoints | 1100 (tables → card rows, hero stacks), 960 (top nav → bottom tab bar, split → single column), 720 (forms single column, stats 2-up), 380 (tight header). Verified 1440/1280/1024/768/390/360. |
 
 ## Rules
-- Header: only `riskin-header.svg` (stylized R starts the wordmark; never add a second R). Favicons from `public/`.
+- Header: `riskin-header.svg` or `riskin-header-on-light.svg` (stylized R starts the wordmark; never add a second R). Favicons from `public/`.
 - Show the connected environment (Anvil or Monad Testnet) and explain that the test assets have no monetary value. Scenario market is labeled wherever prices or scenario entries appear.
 - One primary action per panel. Approval is always a separate, labeled step ("Allowance only · no funds move").
 - Writes are disabled with a stated reason when: no wallet, wrong/unsupported chain (143 mainnet explicitly rejected), or a tx is pending.

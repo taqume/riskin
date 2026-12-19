@@ -5,10 +5,11 @@ const emit = () => listeners.forEach((l) => l())
 if (typeof window !== 'undefined') window.addEventListener('popstate', emit)
 
 export function navigate(to: string, opts: { replace?: boolean } = {}) {
-  if (to === location.pathname + location.search) return
+  if (to === location.pathname + location.search + location.hash && !location.hash) return
   history[opts.replace ? 'replaceState' : 'pushState'](null, '', to)
   emit()
-  window.scrollTo({ top: 0 })
+  if (location.hash === '#how') requestAnimationFrame(()=>document.getElementById('how')?.scrollIntoView())
+  else window.scrollTo({ top: 0 })
 }
 
 const subscribe = (cb: () => void) => {

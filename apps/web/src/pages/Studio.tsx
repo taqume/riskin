@@ -11,6 +11,11 @@ import { big, same } from '../lib/pool.ts'
 import { Link } from '../lib/router.tsx'
 import { Check2, Field, Notice, Segmented, TextInput } from '../components/ui.tsx'
 import { PermissionReview } from '../components/Trust.tsx'
+import { AmmNote, AmmTerms } from '../components/Connect.tsx'
+import { kindLabel } from '../lib/agents.ts'
+
+type Path = 'build' | 'connect'
+type External = NonNullable<Strategy['external']>
 
 type Form = {
   name: string
@@ -40,7 +45,7 @@ const EMPTY: Form = {
 // The parser understands both TR and EN patterns, so the example follows the UI language.
 const example = () =>
   t(
-    'Buy MON gradually when it pulls back. Do not chase fast rallies. Use at most 20 USDC per trade.',
+    'Buy tMON gradually when it pulls back. Do not chase fast rallies. Use at most 20 tUSDC per trade.',
     'tMON fiyatı düştüğünde kademeli al. Tek işlemde en çok 20 tUSDC kullan.',
   )
 
@@ -147,6 +152,10 @@ function build(f: Form, balance: bigint | null): Built {
   }
 }
 
+function Progress({step}:{step:number}){
+  return <ol className="progress-line" aria-label={t('Agent setup','Agent kurulumu')}>{[t('Strategy','Strateji'),t('Limits','Sınırlar'),t('Review','Onay')].map((title,i)=>
+    <li key={i} aria-current={step===i?'step':undefined} data-past={i<step}><b>{i<step?'✓':i+1}</b>{title}</li>)}</ol>
+}
 export function Studio() {
   const { state, account, connect, writeBlock, runTx } = useApp()
   const [useGemini, setUseGemini] = useState(false)
@@ -161,6 +170,10 @@ export function Studio() {
   const [reviewed, setReviewed] = useState<Strategy | null>(null)
   const [existing, setExisting] = useState<string[]>([])
   const [agree, setAgree] = useState(false)
+  const [path, setPath] = useState<Path>('build')
+  const [kind, setKind] = useState<External>('algorithmic')
+  // The connect path exists only on P0.5 deployments with the shared AMM.
+  const connecting = !!state?.amm && path === 'connect'
 
   const balance = state && account ? big(state.balance) : null
   const lang = language()
@@ -202,9 +215,13 @@ export function Studio() {
     setBusy(true)
     setError(null)
     try {
-      const normalized = await validateStrategy(useGemini
-        ? { ...built.strategy, cloudConsent: 'gemini-3.5-flash-lite' }
-        : built.strategy)
+      const normalized = await validateStrategy(connecting
+        ? { ...built.strategy, external: kind }
+        : useGemini
+          ? { ...built.strategy, cloudConsent: 'gemini-3.5-flash-lite' }
+          : built.strategy)
+      if (connecting && (normalized.external !== kind || normalized.cloudConsent))
+        throw Error(t('External agent type was not accepted.', 'Harici agent türü kabul edilmedi.'))
       setReviewed(normalized)
       setAgree(false)
       setStep('review')
@@ -241,7 +258,12 @@ export function Studio() {
 
   const mine = state?.vaults.filter((v) => v.personal && same(v.owner, account)) ?? []
   const newest =
-    mine.find((v) => !existing.includes(v.address) && v.name === reviewed?.name && v.modelBound) ?? null
+    mine.find(
+      (v) =>
+        !existing.includes(v.address) &&
+        v.name === reviewed?.name &&
+        (reviewed?.external ? v.external === reviewed.external : v.modelBound),
+    ) ?? null
 
   if (step === 'done' && reviewed) return <Created strategy={reviewed} vault={newest} />
 
@@ -257,7 +279,7 @@ export function Studio() {
         </button>
         <div className="page-head">
           <div>
-            <div className="eyebrow">{t('Step 3 of 3 · Review', 'Adım 3/3 · İnceleme')}</div>
+            <Progress step={2} />
             <h1>{reviewed.name}</h1>
             <p>
               {t(
@@ -313,22 +335,42 @@ export function Studio() {
               </div>
               <div className="panel-body stack" style={{ gap: 8 }}>
                 <p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>
-                  <strong>{reviewed.cloudConsent ? 'Gemini 3.5 Flash-Lite' : 'Apple Foundation Models'}</strong><br />
+                  <strong>
+                    {reviewed.external
+                      ? kindLabel(reviewed.external)
+                      : reviewed.cloudConsent ? 'Gemini 3.5 Flash-Lite' : 'Apple Foundation Models'}
+                  </strong><br />
                   {reviewed.goal}
                 </p>
                 <p className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>
-                  {t(
-                    'Each interval the agent buys, sells, reduces, holds or waits within the caps, with a reason in the timeline. On errors or stale data it waits.',
-                    'Kararları ve gerekçeleri işlem akışında görebilirsin. Veri eskiyse veya hata varsa agent bekler.',
-                  )}
+                  {reviewed.external
+                    ? t(
+                        'Your program sends BUY, SELL or WAIT through the RISKIN API. The same contract limits apply. If it goes offline, nothing trades.',
+                        'Programın AL, SAT veya BEKLE kararını RISKIN API üzerinden gönderir. Aynı sözleşme sınırları geçerlidir. Çevrimdışıysa işlem olmaz.',
+                      )
+                    : t(
+                        'Each interval the agent buys, sells, reduces, holds or waits within the caps, with a reason in the timeline. On errors or stale data it waits.',
+                        'Kararları ve gerekçeleri işlem akışında görebilirsin. Veri eskiyse veya hata varsa agent bekler.',
+                      )}
                 </p>
               </div>
             </section>
+            {state?.amm && (
+              <section className="panel" aria-labelledby="mkt-h">
+                <div className="panel-head">
+                  <h2 id="mkt-h">{t('Market', 'Piyasa')}</h2>
+                </div>
+                <div className="panel-body stack" style={{ gap: 8 }}>
+                  <AmmTerms />
+                  <AmmNote />
+                </div>
+              </section>
+            )}
           </div>
           <aside className="sticky-col">
             <div className="panel panel-pad stack">
               <h2 style={{ fontSize: 'var(--fs-md)' }}>{t('Sign and create', 'İmzala ve oluştur')}</h2>
-              <ol className="mini-steps">
+        <ol className="mini-steps">
                 <li data-on="true">
                   {t('Create vault', 'Kasayı oluştur')}{' '}
                   <span className="subtle">· {t('this signature', 'bu imza')}</span>
@@ -535,7 +577,7 @@ export function Studio() {
           )}
         </Field>
         <Field
-          label={t('Goal and style', 'Stratejin')}
+          label={connecting ? t('Strategy description', 'Strateji açıklaması') : t('Goal and style', 'Stratejin')}
           error={showErrors ? built.errors.goal : null}
           aside={`${form.goal.length}/500`}
         >
@@ -553,6 +595,11 @@ export function Studio() {
             </div>
           )}
         </Field>
+        {!refining && !form.goal && <div className="examples">
+          <button type="button" aria-label={t('Use an example · Buy the dip','Örnek kullan · Düşüşte al')} onClick={()=>set('goal',example())}>{t('Buy the dip','Düşüşte al')}</button>
+          <button type="button" onClick={()=>set('goal', t('Accumulate tMON gradually. Use at most 10 tUSDC per trade.', 'tMON biriktirmek için kademeli al. Tek işlemde en çok 10 tUSDC kullan.'))}>{t('Accumulate','Kademeli biriktir')}</button>
+          <button type="button" onClick={()=>set('goal', t('Wait for a clear pullback in tMON. Use at most 5 tUSDC per trade.', 'tMON fiyatında belirgin bir düşüş bekle. Tek işlemde en çok 5 tUSDC kullan.'))}>{t('Cautious entry','Temkinli al')}</button>
+        </div>}
         <div className="btn-row">
           <button
             className={refining ? 'btn' : 'btn btn-primary'}
@@ -562,25 +609,39 @@ export function Studio() {
             {busy && !refining ? <LoaderCircle className="spin" /> : <Sparkle />}{' '}
             {refining ? t('Re-analyze', 'Yeniden analiz et') : t('Analyze description', 'Sınırları çıkar')}
           </button>
-          {!form.goal && (
-            <button className="btn btn-ghost" onClick={() => set('goal', example())}>
-              {t('Use an example', 'Örnek kullan')}
-            </button>
-          )}
           {!refining && (
             <button className="btn btn-ghost" onClick={() => setStep('refine')}>
               {t('Set limits manually', 'Sınırları elle gir')}
             </button>
           )}
         </div>
-        {state?.geminiEnabled && (
-          <Check2 checked={useGemini} onChange={setUseGemini}>
-            {t(
-              'Use Gemini 3.5 Flash-Lite instead of on-device Apple AI. I allow Google to receive my strategy, test positions and limits for this version and its pools. Free Tier data may be used to improve products. Do not enter confidential data.',
-              'Bu sürüm ve havuzları için Gemini 3.5 Flash-Lite kullan. Stratejimin, test bakiyelerimin ve limitlerimin Google’a gönderilmesini onaylıyorum. Ücretsiz katmanda veriler ürün geliştirmede kullanılabilir. Gizli bilgi girme. Seçmezsen Apple modeli cihazda çalışır.',
-            )}
-          </Check2>
-        )}
+        {connecting ? <div className="model-choice">
+          <span className="eyebrow">{t('Agent type','Agent türü')}</span>
+          <Segmented
+            label={t('Agent type','Agent türü')}
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: 'algorithmic', label: kindLabel('algorithmic') },
+              { value: 'external-ai', label: kindLabel('external-ai') },
+            ]}
+          />
+          <small>{kind === 'algorithmic'
+            ? t('Rule-based program you run, such as thresholds or indicators.', 'Eşik veya gösterge gibi kurallarla çalışan, senin çalıştırdığın program.')
+            : t('A program you run that asks an AI model of your choice.', 'Senin çalıştırdığın ve seçtiğin bir AI modeline danışan program.')}</small>
+          <small>{t('After creation, issue a credential on the agent page. RISKIN runs no code for you and never sees your keys.', 'Oluşturduktan sonra agent sayfasından kimlik bilgisi al. RISKIN senin yerine kod çalıştırmaz, anahtarlarını görmez.')}</small>
+        </div> : <div className="model-choice">
+          <span className="eyebrow">{t('Decision model','Karar modeli')}</span>
+          <strong>{useGemini?'Gemini 3.5 Flash-Lite':'Apple Foundation Models'}</strong>
+          <small>{useGemini?t('Google · Cloud','Google · Bulut'):t('Runs on the worker Mac when available.','İşlem servisinin çalıştığı Mac üzerinde, model erişilebilirse çalışır.')}</small>
+          {state?.geminiEnabled && <>
+            <Check2 checked={useGemini} onChange={setUseGemini}>
+              {t('Use Gemini 3.5 Flash-Lite and share my strategy, test balances and limits with Google for this version and its pools.',
+                 'Bu sürüm ve havuzları için Gemini 3.5 Flash-Lite kullanmayı ve stratejimi, test bakiyelerimi, sınırlarımı Google ile paylaşmayı onaylıyorum.')}
+            </Check2>
+            <small>{t('Free Tier data may improve Google products. Keep sensitive information out.', 'Ücretsiz katmanda veriler Google ürünlerini geliştirmek için kullanılabilir. Gizli bilgi girme.')}</small>
+          </>}
+        </div>}
         {error && <Notice tone="loss">{error}</Notice>}
       </div>
     </section>
@@ -591,16 +652,42 @@ export function Studio() {
       <div className="studio-start">
         <div className="page-head">
           <div>
-            <div className="eyebrow">{t('Step 1 of 3', 'Adım 1/3')}</div>
-            <h1>{t('Create an agent', 'Agent oluştur')}</h1>
+            <Progress step={0} />
+            <h1>{connecting ? t('Connect your agent', 'Agentını bağla') : t('Create an agent', 'Agent oluştur')}</h1>
             <p>
-              {t(
-                'Describe it in plain words. You confirm every limit before signing.',
-                'Stratejini yaz. İşlem sınırlarını imzadan önce sen onaylarsın.',
-              )}
+              {connecting
+                ? t(
+                    'Your program decides; the contract enforces the same limits. You confirm every limit before signing.',
+                    'Kararı programın verir, sözleşme aynı sınırları uygular. İşlem sınırlarını imzadan önce sen onaylarsın.',
+                  )
+                : t(
+                    'Describe it in plain words. You confirm every limit before signing.',
+                    'Stratejini yaz. İşlem sınırlarını imzadan önce sen onaylarsın.',
+                  )}
             </p>
           </div>
         </div>
+        {state?.amm && (
+          <div className="path-choice" role="group" aria-label={t('How the agent decides', 'Agent nasıl karar verir')}>
+            {([
+              ['build', t('Build an agent', 'Agent oluştur'), t('Describe a strategy; a RISKIN AI model decides within your limits.', 'Stratejini yaz; RISKIN AI modeli sınırların içinde karar verir.')],
+              ['connect', t('Connect your agent', 'Agentını bağla'), t('Run your own program and send decisions through a scoped API credential.', 'Kendi programını çalıştır, kararları kapsamı sınırlı bir API kimlik bilgisiyle gönder.')],
+            ] as const).map(([value, title, body]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={path === value}
+                onClick={() => {
+                  setPath(value)
+                  setUseGemini(false)
+                }}
+              >
+                <strong>{title}</strong>
+                <span>{body}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {describe}
       </div>
     )
@@ -609,7 +696,7 @@ export function Studio() {
     <>
       <div className="page-head">
         <div>
-          <div className="eyebrow">{t('Step 2 of 3', 'Adım 2/3')}</div>
+          <Progress step={1} />
           <h1>{t('Set the limits', 'Sınırları belirle')}</h1>
         </div>
       </div>
@@ -719,7 +806,7 @@ export function Studio() {
 }
 
 function Created({ strategy, vault }: { strategy: Strategy; vault: Vault | null }) {
-  const { writeBlock, runTx } = useApp()
+  const { writeBlock, runTx,state } = useApp()
   const amount = BigInt(strategy.capital)
   const shown = units(amount, 6, 6)
   const fund = () => {
@@ -742,31 +829,41 @@ function Created({ strategy, vault }: { strategy: Strategy; vault: Vault | null 
   }
   const funded = vault && big(vault.cash) + big(vault.base) > 0n
   return (
-    <div style={{ maxWidth: 640 }}>
+    <div className="created-agent">
       <div className="page-head">
         <div>
           <div className="eyebrow">{t('Agent created', 'Agent oluşturuldu')}</div>
           <h1>{t(`${strategy.name} is registered`, `${strategy.name} kaydedildi`)}</h1>
           <p>
             {t(
-              'Vault and version are on-chain. Fund it to trade.',
-              'Kasa ve sürüm zincirde. İşlem için fon yatırın.',
+              'Your vault and strategy version are on-chain.',
+              'Kasan ve strateji sürümün zincire kaydedildi.',
             )}
           </p>
         </div>
       </div>
       <div className="panel panel-pad stack">
+        <div className="receipt-summary"><strong>tMON / tUSDC</strong><span>{shown} tUSDC · {duration(strategy.durationMinutes)}</span></div>
         <ol className="mini-steps">
           <li data-done="true">{t('Vault created', 'Kasa oluşturuldu')}</li>
           <li data-on={!funded || undefined} data-done={funded || undefined}>
-            {t(`Approve and deposit ${shown} tUSDC`, `${shown} tUSDC onayla ve yatır`)}
+            {funded ? t('Vault funded', 'Kasaya yatırıldı') : t(`Deposit ${shown} tUSDC`, `${shown} tUSDC yatır`)}
+            {!funded && <p className="subtle">{t('Approval only grants permission. The second signature deposits the funds.', 'İlk imza harcama izni verir. İkinci imza tutarı kasaya yatırır.')}</p>}
           </li>
-          <li>
+          <li data-on={!!funded && vault?.state !== 'ACTIVE'} data-done={vault?.state==='ACTIVE'}>
             {t(
               `Open the agent and start it · decides every ${duration(strategy.intervalMinutes)}`,
-              `Agentı açıp başlatın · karar aralığı ${duration(strategy.intervalMinutes)}`,
+              `Agentı açıp başlat · karar aralığı ${duration(strategy.intervalMinutes)}`,
             )}
           </li>
+          {strategy.external && (
+            <li>
+              {t(
+                'Issue an API credential on the agent page and add it to your program',
+                'Agent sayfasından API kimlik bilgisi al ve programına ekle',
+              )}
+            </li>
+          )}
         </ol>
         {!vault && (
           <Notice tone="info">
@@ -775,7 +872,7 @@ function Created({ strategy, vault }: { strategy: Strategy; vault: Vault | null 
         )}
         <div className="btn-row">
           {!funded && (
-            <button className="btn btn-primary btn-lg" disabled={!vault || !!writeBlock} onClick={fund}>
+            <button className="btn btn-primary btn-lg" disabled={!vault || !!writeBlock || (vault.endsAt <= (state?.now ?? 0))} onClick={fund}>
               {vault && big(vault.allowance) < amount
                 ? t('Approve & deposit', 'Onayla ve yatır')
                 : t('Deposit', 'Yatır')}

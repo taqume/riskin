@@ -116,22 +116,12 @@ export const PHASE: Record<Phase, { label: string; tone: Tone; hint: string }> =
 
 export type AgentStatus = { label: string; tone: Tone; live: boolean; hint: string }
 export function agentStatus(v: Vault, now: number, workerOnline: boolean): AgentStatus {
-  if (v.state === 'PAUSED')
-    return {
-      label: t('Paused', 'Duraklatıldı'),
-      tone: 'warn',
-      live: false,
-      hint: t(
-        'No new orders. Executor is still authorized until you revoke.',
-        'Yeni emir verilemez. İşlem yetkisini ayrıca kaldırabilirsin.',
-      ),
-    }
   if (v.state === 'REVOKED')
     return {
       label: t('Revoked', 'Yetki kaldırıldı'),
       tone: '',
       live: false,
-      hint: t(
+      hint: now >= v.endsAt ? t('Authorization ended. You can withdraw remaining assets.', 'Yetki süresi doldu. Kalan varlıklarını çekebilirsin.') : t(
         'Executor authority removed on-chain. You can withdraw or re-authorize.',
         'İşlem yetkisi kaldırıldı. Bakiyeni çekebilir veya yeniden yetki verebilirsin.',
       ),
@@ -153,7 +143,17 @@ export function agentStatus(v: Vault, now: number, workerOnline: boolean): Agent
         'İşlemleri başlatmak için test tUSDC yatır.',
       ),
     }
-  if (!v.modelBound)
+  if (v.state === 'PAUSED')
+    return {
+      label: t('Paused', 'Duraklatıldı'),
+      tone: 'warn',
+      live: false,
+      hint: t(
+        'No new orders. Executor is still authorized until you revoke.',
+        'Yeni emir verilemez. İşlem yetkisini ayrıca kaldırabilirsin.',
+      ),
+    }
+  if (!v.modelBound && !v.external)
     return {
       label: t('Controlled test', 'Kontrollü test'),
       tone: 'warn',
@@ -306,7 +306,7 @@ export function stageOf(a: Activity): Stage {
   if (/pending|submit|sent|broadcast|uncertain/.test(s)) return 'submitted'
   if (NO_TX.has(a.action.toUpperCase())) return 'decision'
   if (a.hash) return 'submitted'
-  return a.source === 'AI' ? 'decision' : 'info'
+  return a.source === 'AI' || a.source === 'External' ? 'decision' : 'info'
 }
 
 export const STAGE: Record<Stage, { label: string; tone: Tone }> = {
@@ -352,6 +352,9 @@ export const SOURCE: Record<Activity['source'], string> = {
   get AI() {
     return t('AI decision', 'Yapay zekâ kararı')
   },
+  get External() {
+    return t('External agent', 'Harici agent')
+  },
   get Scenario() {
     return t('Scenario test', 'Senaryo testi')
   },
@@ -364,7 +367,7 @@ export const SOURCE: Record<Activity['source'], string> = {
 }
 
 export function lastDecision(v: Vault): Activity | undefined {
-  return v.activity.find((a) => a.source === 'AI' || a.source === 'Worker')
+  return v.activity.find((a) => a.source === 'AI' || a.source === 'External' || a.source === 'Worker')
 }
 
 /** True when this agent has no settled community round yet. */

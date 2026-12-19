@@ -26,6 +26,7 @@ import {
   TextInput,
 } from '../components/ui.tsx'
 import { CollateralCard, PermissionReview } from '../components/Trust.tsx'
+import { AmmNote, AmmTerms } from '../components/Connect.tsx'
 
 type F = {
   join: string
@@ -161,7 +162,8 @@ export function PublishPage({ from }: { from: string | null }) {
       lossBps: loss ?? 0,
       feeBps: fee ?? 0,
       feeCapBps: cap ?? 0,
-      up: f.up,
+      // P0.5 AMM pools ignore the scenario path; send the neutral value.
+      up: state?.amm ? false : f.up,
     }
     // Examples are meaningful only once capacity, rates and collateral parse.
     const econ =
@@ -549,6 +551,15 @@ export function PublishPage({ from }: { from: string | null }) {
             <div className="panel-body form-grid">
               {minutesField('join', t('Joining window', 'Katılım süresi'))}
               {minutesField('trade', t('Trading period', 'İşlem dönemi'))}
+              {state.amm ? (
+                <div className="stack" style={{ gridColumn: '1 / -1', gap: 8 }}>
+                  <div className="label" style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
+                    {t('Market (fixed for every pool)', 'Piyasa (her havuz için sabit)')}
+                  </div>
+                  <AmmTerms />
+                  <AmmNote />
+                </div>
+              ) : (
               <div className="field" style={{ gridColumn: '1 / -1' }}>
                 <div className="label" style={{ fontSize: 'var(--fs-sm)', fontWeight: 600 }}>
                   {t('Scenario price path (test market)', 'Senaryo fiyat yolu (test piyasası)')}
@@ -569,6 +580,7 @@ export function PublishPage({ from }: { from: string | null }) {
                   )}
                 </div>
               </div>
+              )}
             </div>
           </section>
           <section className="panel" aria-labelledby="inh-h">

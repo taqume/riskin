@@ -30,6 +30,8 @@ import {
   TextInput,
 } from '../components/ui.tsx'
 import { PermissionReview, Timeline } from '../components/Trust.tsx'
+import { AgentAccess, AmmNote, AmmTerms } from '../components/Connect.tsx'
+import { kindLabel } from '../lib/agents.ts'
 
 function useMine() {
   const { state, account } = useApp()
@@ -58,6 +60,7 @@ function AgentRow({ v }: { v: Vault }) {
             {st.label}
           </Status>
           <span className="tag">v {v.version.slice(0, 8)}</span>
+          {v.external && <span className="tag">{kindLabel(v.external)}</span>}
         </div>
       </div>
       <div className="pr-cell">
@@ -327,7 +330,8 @@ export function AgentPage({ id }: { id: string }) {
     })
     if (await runTx(t('Deposit to agent', 'Agenta yatır'), steps)) setDepText('')
   }
-  const trading = v.state === 'ACTIVE' && now < v.endsAt
+  const expired = now >= v.endsAt
+  const trading = v.state === 'ACTIVE' && !expired
   const permissions =
     v.state === 'REVOKED'
       ? t('Revoked', 'Yetki kaldırıldı')
@@ -355,6 +359,8 @@ export function AgentPage({ id }: { id: string }) {
             </span>
           </div>
           <h1 style={{ overflowWrap: 'anywhere' }}>{v.name}</h1>
+          <div className="asset-line">tMON / tUSDC · {t('Personal vault','Kişisel kasa')}{state.amm && <> · {kindLabel(v.external)}</>}{state.liquidity && <> · Uniswap V2 Core · {t('Reserves','Rezervler')} {units(state.liquidity.cash)} tUSDC / {units(state.liquidity.base,18)} tMON</>} · {t('Daily buy limit','Günlük alım sınırı')} {units(v.dailyBudget)} tUSDC</div>
+          <details className="explain"><summary>{t('Contract and version','Sözleşme ve sürüm')}</summary>
           <div className="row muted" style={{ fontSize: 'var(--fs-sm)', marginTop: 6, gap: '4px 14px' }}>
             <span>
               {t('Owner', 'Sahip')} <Addr value={v.owner} chainId={state.chainId} />
@@ -366,14 +372,16 @@ export function AgentPage({ id }: { id: string }) {
               {t('Version', 'Sürüm')} <Addr value={v.version} />
             </span>
             <span className="tag">{t('Personal · no leader fee', 'Kişisel · lider ücreti yok')}</span>
-          </div>
+          </div></details>
         </div>
       </div>
 
       <div className="stats" style={{ marginBottom: 'var(--s6)' }}>
         <Stat
           label={t('Value estimate', 'Tahmini değer')}
-          hint={t('Mark-to-market at scenario price, not realized', 'Senaryo fiyatıyla tahmin')}
+          hint={state.amm
+            ? t('Mark-to-market at AMM spot, not realized', 'AMM spot fiyatıyla tahmin')
+            : t('Mark-to-market at scenario price, not realized', 'Senaryo fiyatıyla tahmin')}
         >
           {units(est)}
           <small>tUSDC</small>
@@ -404,6 +412,7 @@ export function AgentPage({ id }: { id: string }) {
               </span>
             </div>
             <div className="panel-body">
+              {last?.observation && <div className="receipt-summary"><span>{t('Last check','Son kontrol')} · {dateTime(last.at)}</span><strong>{t('Budget then','O an kalan bütçe')} · {last.observation.remainingBudget} tUSDC</strong></div>}
               {waiting && (
                 <div style={{ marginBottom: 'var(--s4)' }}>
                   <Notice tone="info" title={t('Waiting', 'Beklemede')}>
@@ -436,6 +445,17 @@ export function AgentPage({ id }: { id: string }) {
               />
             </div>
           </section>
+          {state.amm && (
+            <section className="panel" aria-labelledby="mkt-h">
+              <div className="panel-head">
+                <h2 id="mkt-h">{t('Market', 'Piyasa')}</h2>
+              </div>
+              <div className="panel-body stack" style={{ gap: 8 }}>
+                <AmmTerms />
+                <AmmNote />
+              </div>
+            </section>
+          )}
           {rounds.length > 0 && (
             <section className="panel" aria-labelledby="rounds-h">
               <div className="panel-head">
@@ -484,12 +504,12 @@ export function AgentPage({ id }: { id: string }) {
                 {t('Controls', 'Yönetim')}
               </h2>
               <ol className="mini-steps" aria-label={t('Withdrawal sequence', 'Çekim adımları')}>
-                <li data-done={v.state !== 'ACTIVE' || undefined} data-on={v.state === 'ACTIVE' || undefined}>
+                <li data-done={!trading || undefined} data-on={trading || undefined}>
                   {t('Pause · stops new orders', 'Duraklat · yeni emirleri durdur')}
                 </li>
                 <li
                   data-done={v.state === 'REVOKED' || undefined}
-                  data-on={v.state === 'PAUSED' || undefined}
+                  data-on={(v.state === 'PAUSED'||(expired&&v.state==='ACTIVE')) || undefined}
                 >
                   {t(
                     'Revoke · removes executor authority on-chain',
@@ -500,7 +520,7 @@ export function AgentPage({ id }: { id: string }) {
                   {t('Withdraw · both tokens to your wallet', 'Çek · iki varlığı cüzdanına aktar')}
                 </li>
               </ol>
-              {v.state === 'ACTIVE' && (
+              {trading && (
                 <button
                   className="btn btn-block"
                   disabled={!!writeBlock}
@@ -519,11 +539,11 @@ export function AgentPage({ id }: { id: string }) {
                   <Pause /> {t('Pause agent', 'Agentı duraklat')}
                 </button>
               )}
-              {v.state === 'PAUSED' && (
+              {(v.state === 'PAUSED' || (expired && v.state==='ACTIVE')) && (
                 <div className="grid-2" style={{ gap: 8 }}>
-                  <button
+                  {!expired && <button
                     className="btn"
-                    disabled={!!writeBlock || !hasFunds || now >= v.endsAt}
+                    disabled={!!writeBlock || !hasFunds}
                     onClick={() =>
                       act(
                         t('Resume agent', 'Agentı başlat'),
@@ -537,7 +557,7 @@ export function AgentPage({ id }: { id: string }) {
                     }
                   >
                     <Play /> {t('Start agent', 'Agentı başlat')}
-                  </button>
+                  </button>}
                   <button
                     className="btn btn-danger"
                     disabled={!!writeBlock}
@@ -570,9 +590,9 @@ export function AgentPage({ id }: { id: string }) {
                   >
                     <Undo2 /> {t('Withdraw all', 'Tümünü çek')}
                   </button>
-                  <button
+                  {!expired && <button
                     className="btn"
-                    disabled={!!writeBlock || !hasFunds || now >= v.endsAt}
+                    disabled={!!writeBlock || !hasFunds}
                     onClick={() =>
                       act(
                         t('Re-authorize agent', 'Agenta yeniden yetki ver'),
@@ -586,10 +606,10 @@ export function AgentPage({ id }: { id: string }) {
                     }
                   >
                     <Play /> {t('Re-authorize', 'Yeniden yetkilendir')}
-                  </button>
+                  </button>}
                 </div>
               )}
-              <hr className="divider" style={{ margin: '4px 0' }} />
+              {!expired && <><hr className="divider" style={{ margin: '4px 0' }} />
               <Field
                 label={t('Deposit tUSDC', 'tUSDC yatır')}
                 error={depErr}
@@ -621,6 +641,7 @@ export function AgentPage({ id }: { id: string }) {
                   {t('More than your wallet balance.', 'Cüzdan bakiyesini aşıyor.')}
                 </p>
               )}
+              </>}
               {writeBlock && (
                 <p className="subtle" style={{ fontSize: 'var(--fs-xs)' }}>
                   {writeBlock}
@@ -633,6 +654,7 @@ export function AgentPage({ id }: { id: string }) {
                 )}
               </p>
             </section>
+            {state.amm && <AgentAccess v={v} />}
             <section className="panel panel-pad stack">
               <h2 style={{ fontSize: 'var(--fs-md)' }}>{t('Share this strategy', 'Stratejini paylaş')}</h2>
               <p className="muted" style={{ fontSize: 'var(--fs-sm)' }}>

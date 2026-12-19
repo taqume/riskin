@@ -94,3 +94,64 @@ test('automation uses the protocol source code in both languages', () => {
     )
   }
 })
+
+test('nested wallet errors retain safe diagnostics in both languages', async () => {
+  const { walletError } = await import('./src/lib/messages.ts')
+  const error = { code: -32603, message: 'Internal JSON-RPC error.', data: {
+    originalError: { code: 429, message: 'Rate limit exceeded' },
+  }}
+  setLanguage('tr')
+  assert.match(walletError(error), /429.*sınır/)
+  assert.match(walletError({ code: -32603 }), /-32603/)
+  assert.doesNotMatch(walletError({}), /object Object/)
+  setLanguage('en')
+  assert.match(walletError(error), /429.*limit/)
+})
+
+test('preflight retries a rate-limited read only once and stops on rejection', async () => {
+  const { preflightRead } = await import('../../packages/chain/rpcError.ts')
+  let calls = 0
+  await assert.rejects(preflightRead(async () => {
+    calls++
+    throw { code: -32603, data: { originalError: { code: 429 } } }
+  }))
+  assert.equal(calls, 2)
+  await assert.rejects(preflightRead(async () => {
+    calls++
+    throw { code: 4001 }
+  }))
+  assert.equal(calls, 3)
+})
+
+test('a transient state outage retries the read once without retrying POSTs', async (t) => {
+  const { loadState, parseStrategy } = await import('../../packages/chain/browser.ts')
+  const methods: string[] = []
+  t.mock.method(globalThis, 'fetch', async (_url: string, options: RequestInit) => {
+    methods.push(options.method ?? 'GET')
+    if (methods.length === 2) return Response.json({ chainId: 10143 })
+    return Response.json({ message: 'Offline' }, { status: 503 })
+  })
+  assert.equal((await loadState()).chainId, 10143)
+  await assert.rejects(parseStrategy('demo'), /Offline/)
+  assert.deepEqual(methods, ['GET', 'GET', 'POST'])
+})
+
+test('late receipts cannot clear a different transaction or network', async () => {
+  const { clearReceipt } = await import('../../packages/chain/browser.ts')
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  const store = new Map([['riskin:10143:0xab', '0x22']])
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: store.get.bind(store), removeItem: store.delete.bind(store) },
+  })
+  try {
+    clearReceipt('0xAB', 10143, '0x11')
+    clearReceipt('0xAB', 31337, '0x22')
+    assert.equal(store.size, 1)
+    clearReceipt('0xAB', 10143, '0x22')
+    assert.equal(store.size, 0)
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+    else Reflect.deleteProperty(globalThis, 'localStorage')
+  }
+})

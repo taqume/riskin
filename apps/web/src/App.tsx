@@ -31,21 +31,22 @@ function Redirect({ to }: { to: string }) {
 function Routes() {
   const lang = useLanguage()
   const { path, query } = useLocation()
-  const { account } = useApp()
+  const { account,walletEpoch } = useApp()
   useEffect(() => {
     document.documentElement.lang = lang
     const title = TITLES.find(([p]) => path.startsWith(p))
     document.title = title
       ? `${t(title[1], title[2])} · RISKIN`
       : t(
-          'RISKIN · Autonomous Trading. Shared Responsibility.',
-          'RISKIN · Otonom işlemler. Ortak sorumluluk.',
+          'RISKIN · AI trades. Creators share risk.',
+          'RISKIN · Agent işlem yapar. Lider riski paylaşır.',
         )
   }, [path, lang])
 
+  useEffect(()=>{if(path==='/' && location.hash==='#how') document.getElementById('how')?.scrollIntoView()},[path])
   if (path === '/' || path === '') return <Home />
   if (path === '/discover') return <Discover />
-  if (path === '/create') return <Studio />
+  if (path === '/create') return <Studio key={walletEpoch} />
   if (path === '/agents') return <Agents />
   if (path === '/portfolio') return <Portfolio />
   if (path === '/pools/new')
@@ -54,7 +55,7 @@ function Routes() {
     return account ? <Redirect to={`/profiles/${account}`} /> : <Profile address={null} />
   let m: Record<string, string> | null
   if ((m = match('/profiles/:address', path))) return <Profile address={m.address} />
-  if ((m = match('/agents/:id', path))) return <AgentPage id={m.id} />
+  if ((m = match('/agents/:id', path))) return <AgentPage key={m.id + String(account)} id={m.id} />
   if ((m = match('/pools/:id/live', path))) return <PoolPage key={path + account} id={m.id} tab="live" />
   if ((m = match('/pools/:id/settlement', path)))
     return <PoolPage key={path + account} id={m.id} tab="settlement" />

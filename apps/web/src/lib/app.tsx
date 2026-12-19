@@ -1,4 +1,4 @@
-import { message } from './messages.ts'
+import { message, walletError } from './messages.ts'
 import { t, useLanguage } from './i18n.ts'
 import {
   createContext,
@@ -45,7 +45,16 @@ export function useNow(): number {
 
 /* ---------- Error language ---------- */
 export function friendlyError(e: unknown): string {
-  const raw = e instanceof Error ? e.message : String(e ?? t('Unknown error', 'Bilinmeyen hata'))
+  if (e instanceof Error && e.message === 'Wallet submission rate limited')
+    return t(
+      'Wallet RPC limit reached during submission. Check wallet activity before retrying. If it persists, change the Monad Testnet RPC in your wallet.',
+      'Gönderim sırasında cüzdanın RPC sınırına ulaşıldı. Tekrar denemeden önce cüzdan geçmişini kontrol et. Sorun sürerse cüzdanındaki Monad Testnet RPC adresini değiştir.',
+    )
+  if (e instanceof Error && e.name === 'TimeoutError')
+    return t('Network timed out. Refresh the vault.', 'Ağ yanıtı gecikti. Kasa durumunu yenile.')
+  const raw = e && typeof e === 'object' && (!(e instanceof Error) || 'code' in e)
+    ? walletError(e)
+    : e instanceof Error ? e.message : String(e ?? t('Unknown error', 'Bilinmeyen hata'))
   const m = raw.toLowerCase()
   if (/user rejected|user denied|rejected the request|denied transaction|cancel/.test(m))
     return t(
@@ -110,6 +119,7 @@ type Ctx = {
   loading: boolean
   loadError: string | null
   loadedAt: number
+  walletEpoch: number
   account: Address | null
   walletChain: number | null
   connecting: boolean
@@ -120,8 +130,7 @@ type Ctx = {
   tx: TxRun | null
   runTx: (title: string, steps: StepDef[]) => Promise<boolean>
   closeTx: () => void
-  pending: { hash: Address; label: string; chainId?: number } | null
-  clearPending: () => void
+  pending: { hash: Address; owner?:Address; label: string; chainId?: number } | null
   notice: string | null
   flash: (msg: string) => void
 }
@@ -153,15 +162,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tx, setTx] = useState<TxRun | null>(null)
   const [pending, setPending] = useState<Ctx['pending']>(readPending)
   const [notice, setNotice] = useState<string | null>(null)
+  const [walletEpoch,advanceEpoch]=useState(0)
   const accountRef = useRef<Address | null>(null)
   accountRef.current = account
   const busy = useRef(false)
 
+  const refreshId = useRef(0)
+  const refreshing = useRef(false)
   const refresh = useCallback(async (who?: Address | null) => {
+    const requestId = ++refreshId.current
+    refreshing.current = true
     try {
       const selected = who === undefined ? accountRef.current : who
       const next = await chain.loadState(selected ?? undefined)
-      if (selected !== accountRef.current) return null
+      if (requestId !== refreshId.current || selected !== accountRef.current) return null
       setState(next)
       setLoadError(null)
       const at = Date.now()
@@ -169,24 +183,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
       clockBase = { chain: next.now, at }
       return next
     } catch (e) {
-      setLoadError(friendlyError(e))
+      if (requestId === refreshId.current) setLoadError(friendlyError(e))
       return null
     } finally {
-      setLoading(false)
+      if (requestId === refreshId.current) {
+        refreshing.current = false
+        setLoading(false)
+      }
     }
   }, [])
+
+  const clearWallet = useCallback(() => {
+    if(accountRef.current) advanceEpoch(n=>n+1)
+    setState(null)
+    setLoading(true)
+    setNotice(null)
+    setTx(null)
+    setAccount(null)
+    accountRef.current = null
+    setWalletChain(null)
+    void refresh(null)
+  }, [refresh])
 
   useEffect(() => {
     void refresh(null)
     const off = chain.listen(() => {
       // Account or chain changed in the wallet: drop the session, re-read network and public state.
-      setAccount(null)
-      accountRef.current = null
-      chain.network().then(setWalletChain, () => setWalletChain(null))
-      void refresh(null)
+      clearWallet()
     })
     const poll = setInterval(() => {
-      if (document.visibilityState === 'visible' && !busy.current) void refresh()
+      if (document.visibilityState === 'visible' && !busy.current && !refreshing.current) void refresh()
     }, 15000)
     return () => {
       off()
@@ -198,15 +224,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setConnecting(true)
     try {
       const a = await chain.connect()
+      const id = await chain.network()
       setAccount(a)
       accountRef.current = a
-      const id = await chain.network()
       setWalletChain(id)
+      setState(null)
+      setLoading(true)
       const current = await refresh(a)
       if (current?.chainId === id) {
         const recovered = await chain.resume(a, id, (status, hash) => {
-          if (hash) savePending({ hash, label: status, chainId: id })
+          if (hash && status !== 'Confirmed') savePending({ hash, owner:a, label:t('View transaction','İşlemi gör'), chainId:id })
         })
+        if (accountRef.current !== a) return
         if (recovered) {
           savePending(null)
           setNotice(
@@ -219,22 +248,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       }
     } catch (e) {
+      if(e instanceof Error && e.message === 'Transaction reverted' && readPending()?.owner === accountRef.current)savePending(null)
       setNotice(friendlyError(e))
     } finally {
       setConnecting(false)
     }
   }, [refresh])
 
-  const disconnect = useCallback(() => {
-    setAccount(null)
-    accountRef.current = null
-    void refresh(null)
-  }, [refresh])
+  const disconnect = clearWallet
 
   const lang = useLanguage()
   const writeBlock = useMemo(() => {
     if (!account) return t('Connect a wallet to sign transactions.', 'İmza için cüzdanını bağla.')
-    if (!state || loadError || walletChain === null)
+    if (loadError)
+      return t('Signing paused until chain data refreshes.', 'Zincir verileri yenilenene kadar imza kapalı.')
+    if (pending?.owner === account && pending.chainId===walletChain) return t('Check the previous transaction first.', 'Önce son işlem sonucunu kontrol et.')
+    if (!state || walletChain === null)
       return t(
         'Reconnect to verify wallet and chain state.',
         'Cüzdanı ve ağı doğrulamak için yeniden bağlan.',
@@ -249,6 +278,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         `Wallet chain ${walletChain}. Switch to ${state.chainId}.`,
         `Cüzdan ağı ${walletChain}. ${state.chainId} ağına geç.`,
       )
+    if (state.chainId === 31337 && walletChain === 10143)
+      return t('Local Anvil preview. Keep your wallet on Monad Testnet and open the testnet preview.', 'Yerel Anvil önizlemesi. Cüzdanın Monad Testnet’te kalsın.')
     if (state && walletChain !== null && walletChain !== state.chainId)
       return t(
         `Wallet is on chain ${walletChain}. Switch to ${state.chainId} to sign.`,
@@ -256,7 +287,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       )
     if (tx && !tx.done) return t('A transaction is in progress.', 'İşlem sürüyor.')
     return null
-  }, [account, walletChain, state, tx, loadError, lang])
+  }, [account, walletChain, state, tx, loadError, lang, pending])
 
   const savePending = (p: Ctx['pending']) => {
     setPending(p)
@@ -267,6 +298,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       /* storage unavailable: progress still shown in the dialog */
     }
   }
+
+  // A receipt can arrive after the wallet dialog closes or after a reload.
+  // Reconcile only this hash, without requesting an account or resuming other steps.
+  useEffect(() => {
+    if (pending?.chainId !== 10143 || state?.chainId !== 10143 || busy.current) return
+    let cancelled = false
+    const { hash } = pending
+    void chain.testnetReceipt(hash).then(receipt => {
+      if (!receipt || cancelled || busy.current || BigInt(receipt.blockNumber) > BigInt(state.block)) return
+      chain.clearReceipt(receipt.from, 10143, hash)
+      savePending(null)
+      const ok = receipt.status === '0x1'
+      const result = ok ? t('Receipt confirmed', 'Makbuz doğrulandı') : t('Transaction reverted', 'İşlem geri alındı')
+      if (accountRef.current && receipt.from.toLowerCase() === accountRef.current.toLowerCase()) setNotice(result)
+      setTx(current => {
+        if (!current?.done || !current.steps.some(step => step.hash === hash && step.status === 'submitted')) return current
+        const complete = ok && current.steps.every(step => step.hash === hash || step.status === 'confirmed')
+        return {
+          ...current, synced: complete,
+          error: complete ? null : ok ? t('Review remaining steps.', 'Kalan adımları kontrol et.') : result,
+          steps: current.steps.map(step => step.hash === hash ?
+            { ...step, status: ok ? 'confirmed' : 'failed', note: result } : step),
+        }
+      })
+    }).catch(() => { /* Keep the hash for the next state refresh. */ })
+    return () => { cancelled = true }
+  }, [pending, state?.block, state?.chainId, tx?.done])
 
   const runTx = useCallback(
     async (title: string, steps: StepDef[]) => {
@@ -291,17 +349,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (!SUPPORTED.has(net) || (state && net !== state.chainId))
           throw Error(t('Wrong network: chain mismatch', 'Cüzdan farklı bir ağda.'))
         for (let i = 0; i < steps.length; i++) {
+          if (accountRef.current !== who) return false
           patch(i, { status: 'signing', note: t('Confirm in your wallet', 'Cüzdanda onayla') })
           const hash = await chain.transact(who, steps[i].command, (status, h) => {
             const st = stepStatusFrom(status, h)
             patch(i, { status: st === 'confirmed' ? 'submitted' : st, hash: h, note: status })
             if (h) {
               awaitingReceipt = st !== 'confirmed'
-              savePending(awaitingReceipt ? { hash: h, label: steps[i].label, chainId: net } : null)
+              savePending(awaitingReceipt ? { hash: h, owner:who, label: steps[i].label, chainId: net } : null)
             }
           })
           patch(i, { status: 'confirmed', hash, note: t('Receipt confirmed', 'Makbuz doğrulandı') })
           savePending(null)
+          if (accountRef.current !== who) return false
           if (!(await refresh(who))) {
             setTx(
               (progress) =>
@@ -345,7 +405,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
               ),
             },
         )
-        void refresh(who)
+        if(accountRef.current===who) void refresh(who)
         return false
       } finally {
         busy.current = false
@@ -355,6 +415,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   )
 
   const value: Ctx = {
+    walletEpoch,
     state,
     loading,
     loadError,
@@ -370,7 +431,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     runTx,
     closeTx: () => setTx((t) => (t && !t.done ? t : null)),
     pending,
-    clearPending: () => savePending(null),
     notice,
     flash: setNotice,
   }

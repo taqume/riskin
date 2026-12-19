@@ -151,7 +151,7 @@ export function Timeline({
     items
       .filter(
         (a) =>
-          a.source === 'AI' &&
+          (a.source === 'AI' || a.source === 'External') &&
           a.hash &&
           a.decisionId &&
           fills.get(a.hash) === a.decisionId &&
@@ -187,7 +187,9 @@ export function Timeline({
                 <span className="tag">
                   {paired.has(a.hash) && a.source === 'AI'
                     ? t('AI decision + receipt', 'Yapay zekâ kararı + makbuz')
-                    : (SOURCE[a.source] ?? a.source)}
+                    : paired.has(a.hash) && a.source === 'External'
+                      ? t('External decision + receipt', 'Harici karar + makbuz')
+                      : (SOURCE[a.source] ?? a.source)}
                 </span>
                 <time
                   className="subtle num"
@@ -198,20 +200,15 @@ export function Timeline({
                   {dateTime(a.at)}
                 </time>
               </div>
-              {a.strategyVersion && (
-                <div className="tl-evidence" title={a.strategyVersion}>
-                  {a.model && <>{a.model} · </>}Agent #{a.agentId} · {t('Version', 'Sürüm')} {short(a.strategyVersion)}
-                  {a.observation && (
-                    <>
-                      {' '}
-                      · {t('Controlled tMON price', 'Kontrollü tMON fiyatı')} {a.observation.price} tUSDC ·{' '}
-                      {t('Position', 'Pozisyon')} {a.observation.base} tMON ·{' '}
-                      {t('Budget left', 'Kalan bütçe')} {a.observation.remainingBudget} tUSDC
-                    </>
-                  )}
-                </div>
-              )}
-              {a.reason && <p className="tl-reason">{message(a.reason)}</p>}
+              {a.observation && <div className="tl-evidence">
+                {a.marketSource ? a.marketSource : t('Controlled price','Kontrollü fiyat')} {a.observation.price} tUSDC · {t('Budget left','Kalan bütçe')} {a.observation.remainingBudget} tUSDC
+              </div>}
+              {a.strategyVersion && <details className="explain"><summary>{t('Decision details','Karar ayrıntıları')}</summary>
+                <div className="tl-evidence">{a.model} · Agent #{a.agentId} · {t('Version','Sürüm')} {a.strategyVersion}
+                {a.observation && <p>{t('Position','Pozisyon')} {a.observation.base} tMON</p>}
+                {a.decisionId && <code>{a.decisionId}</code>}</div>
+              </details>}
+              {a.reason && <p className="tl-reason">{message(a.reason).replace(/0x[\da-f]{40,64}/gi, value => short(value))}</p>}
               <div className="tl-meta">
                 <Status tone={meta.tone} icon={<span className="dot" aria-hidden />}>
                   {meta.label}

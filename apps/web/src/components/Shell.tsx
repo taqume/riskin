@@ -1,3 +1,5 @@
+import { Theme, Wordmark } from './Theme.tsx'
+import { BookOpen } from 'lucide-react'
 import { t, setLanguage, useLanguage } from '../lib/i18n.ts'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
@@ -56,7 +58,7 @@ const NAV = [
   {
     to: '/profile',
     get label() {
-      return t('Profile', 'Profil')
+      return t('My profile', 'Profilim')
     },
     icon: UserRound,
     match: ['/profile'],
@@ -121,7 +123,7 @@ function WalletButton() {
 
   if (!account) {
     return (
-      <button type="button" className="btn btn-primary" onClick={() => void connect()} disabled={connecting}>
+      <button title={state ? CHAINS[state.chainId]?.name : undefined} type="button" className="btn btn-primary" onClick={() => void connect()} disabled={connecting}>
         {connecting ? <LoaderCircle className="spin" /> : <Wallet />}
         {connecting ? (
           t('Connecting', 'Bağlanıyor')
@@ -152,6 +154,7 @@ function WalletButton() {
       {open && (
         <div className="popover" role="dialog" aria-label={t('Wallet', 'Cüzdan')}>
           <div className="eyebrow">{t('Connected wallet', 'Bağlı cüzdan')}</div>
+          <p className="subtle">{state?.liquidity ? t('Test assets · Uniswap V2 Core · RISKIN pair','Test varlıkları · Uniswap V2 Core · RISKIN çifti') : state?.amm ? t('Valueless test assets · RISKIN reserve prices','Parasal değeri olmayan test varlıkları · RISKIN rezerv fiyatları') : t('Test assets have no monetary value. Prices are controlled.', 'Test varlıklarının parasal değeri yoktur. Fiyatlar kontrollüdür.')}</p>
           <div style={{ margin: '6px 0 12px' }}>
             <Addr value={account} chainId={state?.chainId} full />
           </div>
@@ -237,6 +240,7 @@ export function TxDialog() {
     <Modal open={open} onClose={closeTx} title={tx?.title ?? ''} dismissable={!!done}>
       {tx && (
         <div className="stack">
+          <div className="subtle">{state && CHAINS[state.chainId]?.short} · {t('Test assets only · Network gas applies','Test varlıkları · Ağ ücreti uygulanır')}</div>
           <ol className="steps">
             {tx.steps.map((s, i) => (
               <li key={i} data-s={s.status}>
@@ -319,8 +323,10 @@ export function TxDialog() {
 }
 
 function Banners() {
-  const { state, loadError, account, writeBlock, pending, clearPending, notice, flash } = useApp()
-  const showWrite = account && writeBlock && !/in progress|İşlem sürüyor/.test(writeBlock)
+  const { state, loadError, account, writeBlock, pending, notice, flash, refresh } = useApp()
+  const [hiddenHash, hidePending] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const showWrite = !loadError && account && writeBlock && !/in progress|İşlem sürüyor/.test(writeBlock)
   return (
     <>
       {state && state.economyVersion !== 2 && (
@@ -336,11 +342,18 @@ function Banners() {
           <CircleExclamationPoint size={15} aria-hidden />{' '}
           {state
             ? t(
-                'Connection lost. Showing the last chain state read',
-                'Bağlantı kesildi. Son kayıt gösteriliyor',
+                'Showing the last verified snapshot. Signing paused.',
+                'Son doğrulanan kayıt gösteriliyor. İmzalar geçici olarak kapalı.',
               )
             : t('Could not read chain state', 'Zincir verileri alınamadı')}
-          : {loadError}
+          {' '}{loadError}
+          <button type="button" className="btn btn-ghost btn-sm" disabled={retrying}
+            onClick={async () => {
+              setRetrying(true)
+              try { await refresh() } finally { setRetrying(false) }
+            }}>
+            {retrying ? t('Refreshing…', 'Yenileniyor…') : t('Refresh data', 'Verileri yenile')}
+          </button>
         </div>
       )}
       {showWrite && (
@@ -349,20 +362,22 @@ function Banners() {
           {t('All signing actions are disabled.', 'İmza işlemleri kapalı.')}
         </div>
       )}
-      {pending && (
+      {pending && (pending.hash !== hiddenHash || !!account) && pending.chainId === state?.chainId && (!account || !pending.owner || pending.owner === account) && (
         <div className="banner" data-tone="info">
           {t(
-            'A transaction from your last session may still be pending:',
-            'Önceki işlemin hâlâ bekliyor olabilir.',
+            'Transaction status unconfirmed.',
+            'Önceki işlemin sonucu henüz doğrulanamadı.',
           )}{' '}
-          <TxLink hash={pending.hash} chainId={pending.chainId} label={pending.label} />
-          <button type="button" className="btn btn-ghost btn-sm" onClick={clearPending}>
+          {account && pending.owner === account ?
+            <TxLink hash={pending.hash} chainId={pending.chainId} label={pending.label} /> :
+            t('Reconnect the sending wallet to check it.', 'Kontrol için işlemi gönderen cüzdanı bağla.')}
+          {!account && <button type="button" className="btn btn-ghost btn-sm" onClick={() => hidePending(pending.hash)}>
             {t('Dismiss', 'Gizle')}
-          </button>
+          </button>}
         </div>
       )}
       {notice && (
-        <div className="banner" data-tone="loss" role="alert">
+        <div className="banner" data-tone="info" role="status">
           {notice}
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => flash('')}>
             {t('Dismiss', 'Gizle')}
@@ -374,7 +389,8 @@ function Banners() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { state } = useApp()
+  const { account } = useApp()
+  const items=account?NAV:[...NAV.slice(0,2),{to:'/#how',label:t('How it works','Nasıl çalışır?'),icon:BookOpen,match:[]}]
   const lang = useLanguage()
   const { path } = useLocation()
   const active = (m: string[]) =>
@@ -386,31 +402,20 @@ export function Shell({ children }: { children: ReactNode }) {
       <a href="#main" className="sr-only" style={{ position: 'absolute' }}>
         {t('Skip to content', 'İçeriğe geç')}
       </a>
-      <div className="env-strip">
-        <strong>
-          {state?.chainId === 31337
-            ? t('Local Anvil', 'Yerel Anvil')
-            : state?.chainId === 10143
-              ? 'Monad Testnet'
-              : t('Checking network', 'Ağ kontrol ediliyor')}
-        </strong>{' '}
-        · {t('Test assets only · No monetary value', 'Test varlıkları · Parasal değeri yok')}
-        <span className="hide-sm"> · {t('Controlled prices', 'Kontrollü fiyatlar')}</span>
-      </div>
       <header className="topbar">
         <div className="topbar-in">
           <Link to="/" className="brand" aria-label={t('RISKIN home', 'RISKIN ana sayfa')}>
-            <img src="/riskin-header.svg" alt="RISKIN" width={112} height={22} />
+            <Wordmark/>
           </Link>
           <nav className="nav" aria-label={t('Primary', 'Ana menü')}>
-            {NAV.map((n) => (
+            {items.map((n) => (
               <Link key={n.to} to={n.to} aria-current={active(n.match) ? 'page' : undefined}>
                 {n.label}
               </Link>
             ))}
           </nav>
           <div className="topbar-right">
-            <NetworkBadge />
+            {account && <NetworkBadge />}<Theme/>
             <div className="languages" role="group" aria-label={t('Language', 'Dil')}>
               {(['tr', 'en'] as const).map((code) => (
                 <button
@@ -426,7 +431,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 </button>
               ))}
             </div>
-            <WalletButton />
+            <WalletButton key={account??"guest"}/>
           </div>
         </div>
       </header>
@@ -434,19 +439,15 @@ export function Shell({ children }: { children: ReactNode }) {
       <main id="main">{children}</main>
       <footer className="foot">
         <div className="in">
-          <span>
-            RISKIN <span aria-hidden> / </span> Monad
-          </span>
-          <span>
-            {t(
-              'No principal guarantee. Test assets only.',
-              'Anapara garantisi yoktur. Yalnızca test varlıkları.',
-            )}
-          </span>
+          <Wordmark/>
+          <Link to="/#how">{t('How it works', 'Nasıl çalışır?')}</Link>
+          <Link to="/discover">{t('Explore pools','Havuzları keşfet')}</Link>
+          <a href="https://testnet.monadscan.com" target="_blank" rel="noreferrer">Monadscan ↗</a>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={()=>setLanguage(lang==='tr'?'en':'tr')}>{lang==='tr'?'EN · English':'TR · Türkçe'}</button>
         </div>
       </footer>
-      <nav className="bottom-nav" aria-label={t('Primary mobile', 'Mobil menü')}>
-        {NAV.map((n) => (
+      <nav style={{gridTemplateColumns:"repeat("+items.length+",1fr)"}} className="bottom-nav" aria-label={t('Primary mobile', 'Mobil menü')}>
+        {items.map((n) => (
           <Link key={n.to} to={n.to} aria-current={active(n.match) ? 'page' : undefined}>
             <n.icon aria-hidden />
             {n.label}

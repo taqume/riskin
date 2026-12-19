@@ -62,13 +62,12 @@ export function CreatorHistory({ owner, profile = false }: { owner: string; prof
           </>
         )}
         <p className="history-note">
-          {state?.chainId === 10143 ? 'Monad Testnet' : 'Anvil'} ·{' '}
-          {t(
+          {state?.amm ? t('All agents of this wallet · shared AMM','Bu cüzdanın tüm agentları · ortak AMM') : t(
             'On-chain rounds at controlled prices. All agents of this wallet.',
             'Kontrollü fiyatla zincirde kapanan dönemler. Bu cüzdanın tüm agentları.',
           )}
         </p>
-        <details className="outcome-details" open={profile}>
+        <details className="outcome-details">
           <summary>{t('Creator results and scope', 'Lider sonucu ve kapsam')}</summary>
           <dl className="kv">
             <div>

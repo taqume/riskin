@@ -92,6 +92,14 @@ export function Portfolio() {
       .reduce((s, p) => s + p.value, 0n) + personal.reduce((s, v) => s + estimate(v), 0n)
   const leaderDue = led.filter((v) => !open(v)).reduce((s, v) => s + big(v.leaderFees) + big(v.bondDue), 0n)
   const claimable = pos.reduce((s, p) => s + p.claimable, 0n) + leaderDue
+  const allocation = [
+    [t('Wallet','Cüzdan'), big(state.balance),'var(--text-2)'],
+    [t('Agents','Agentlar'), personal.reduce((s,v)=>s+estimate(v),0n),'var(--violet-500)'],
+    [t('Pools','Havuzlar'),pos.reduce((s,p)=>s+(p.final?0n:p.value),0n),'var(--info)'],
+    [t('Collateral','Teminat'),lockedCollateral,'var(--warn)'],
+    [t('Claimable','Hak ediş'),claimable,'var(--profit)']
+  ] as const
+  const total = allocation.reduce((sum,[,amount])=>sum+amount,0n)
   const next = [...pos.filter((p) => open(p.v)).map((p) => p.v), ...led.filter(open)].sort(
     (a, b) => a.endsAt - b.endsAt,
   )[0]
@@ -99,7 +107,14 @@ export function Portfolio() {
   return (
     <>
       {head}
-      <div className="stats">
+      <section className="allocation panel panel-pad">
+        <div><span className="eyebrow">{state.amm?t('Estimated total · AMM spot','Tahmini toplam · AMM spot'):t('Estimated total · controlled prices','Tahmini toplam · kontrollü fiyatlar')}</span>
+        <h2 className="num">{units(total)} <small>tUSDC</small></h2></div>
+        {total>0n && <div className="allocation-bar" aria-hidden>{allocation.map(([name,amount,color])=><span key={name} style={{background:color,width:Number(amount*10000n/total)/100+'%'}}/>)}</div>}
+        <div className="allocation-list">{allocation.map(([name,amount,color])=><div key={name}><i style={{background:color}}/>{name}<strong>{units(amount,6,6)}</strong></div>)}</div>
+        <small>{t('Open positions are gross estimates. Excludes gas and wallet tMON.', 'Açık pozisyonlar brüt tahmindir. Ağ ücretleri ve cüzdandaki tMON hariçtir.')}</small>
+      </section>
+      <details className="explain"><summary>{t('Principal and valuation details','Anapara ve değerleme ayrıntıları')}</summary><div className="stats">
         <Stat
           label={t('Available in wallet', 'Kullanılabilir')}
           hint={t('Test tUSDC, spendable now', 'Cüzdanındaki test tUSDC')}
@@ -140,22 +155,18 @@ export function Portfolio() {
           <small>tUSDC</small>
         </Stat>
       </div>
+      </details>
       {next && (
         <p className="muted" style={{ fontSize: 'var(--fs-sm)', marginTop: 'var(--s3)' }}>
           {t('Next maturity:', 'Sonraki vade')} <Link to={`/pools/${next.address}`}>{next.name}</Link>{' '}
           <span className="num">
             {now < next.endsAt
-              ? `in ${countdown(next.endsAt - now)}`
+              ? t('in ','') + countdown(next.endsAt - now)
               : `${t('ended', 'bitti')} ${dateTime(next.endsAt)}`}
           </span>
         </p>
       )}
-      <p className="subtle" style={{ fontSize: 'var(--fs-xs)', marginTop: 4 }}>
-        {t(
-          'Gas is paid in test MON and is not included in these totals.',
-          'Test MON ile ödenen ağ ücretleri hariçtir.',
-        )}
-      </p>
+
 
       <section className="section">
         <h2>{t('Community positions', 'Katıldığın havuzlar')}</h2>
