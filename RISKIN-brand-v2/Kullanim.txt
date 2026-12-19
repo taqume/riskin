@@ -1,0 +1,19 @@
+RISKIN
+Autonomous Trading. Shared Responsibility.
+Create. Trade. Share.
+
+Web uygulamanızın public dizinine yalnız public/ klasörünün içeriğini kopyalayın.
+Koyu üst menü için riskin-header.svg, açık üst menü için riskin-header-on-light.svg kullanın.
+RISKIN harfleri vektör çizimdir. Font dosyası gerekmez.
+
+<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/favicon-180.png">
+<img src="/riskin-header.svg" alt="RISKIN" style="height:32px;width:auto">
+
+Simge renkleri #7145FC ve #A48AFF
+Yazı renkleri #F4F4FF ve #171427
+Tüm web dosyaları şeffaf zeminlidir.
+
+masters/ klasöründe yerleşik görsel üretim aracıyla oluşturulan orijinal PNG çizimleri bulunur.
+Web dosyaları bu tasarımlar temel alınarak elle çizilmiş SVG'ler ve bu SVG'lerin çıktılarıdır.
