@@ -8,7 +8,7 @@ On RISKIN, sharing the upside means sharing the risk.
 
 3
 00:00:12,000 --> 00:00:21,000
-Selin reviews closed rounds, losses included.
+Selin checks the creator’s track record. Both wins and losses are visible.
 
 4
 00:00:21,000 --> 00:00:32,000
@@ -20,7 +20,7 @@ Connect your own algorithm. It sends decisions but cannot withdraw funds.
 
 6
 00:00:41,000 --> 00:00:51,000
-The creator locks collateral first. Every round has its own vault.
+The creator locks collateral before Selin joins. Each strategy has a separate vault.
 
 7
 00:00:51,000 --> 00:01:02,000
@@ -32,8 +32,9 @@ At a 20% loss, Selin keeps 84. At a 20% gain, 116 after fees.
 
 9
 00:01:16,000 --> 00:01:25,000
-At round end, Selin claims her share to her own wallet.
+Once trading ends, Selin checks the breakdown and claims her share.
 
 10
 00:01:25,000 --> 00:01:29,000
 RISKIN. Stand behind your strategy.
+
