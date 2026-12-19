@@ -1,0 +1,47 @@
+{
+  "name": "riskin",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.22.0",
+  "scripts": {
+    "test": "node --test packages/shared/*.test.ts apps/*/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint apps packages scripts tests",
+    "build": "vite build apps/web",
+    "dev": "vite apps/web",
+    "api": "node --env-file-if-exists=.env apps/api/server.ts",
+    "worker:dev": "node --env-file-if-exists=.env apps/worker/main.ts",
+    "chain:check": "node --env-file-if-exists=.env scripts/check.ts",
+    "chain:deploy": "node --env-file-if-exists=.env scripts/deploy.ts",
+    "demo:seed": "node scripts/demo.ts",
+    "test:e2e": "playwright test tests/e2e",
+    "chain:local": "anvil --host 127.0.0.1 --port 18545 --chain-id 31337 --mnemonic-random 12 --block-time 2 --mixed-mining --quiet",
+    "contracts": "forge build --root contracts && node scripts/abi.mjs",
+    "model:build": "sh scripts/model.sh",
+    "test:agent": "node tests/e2e/agent.ts",
+    "gas:local": "node scripts/gas.ts",
+    "web:preview": "vite preview apps/web",
+    "test:contracts": "forge test --root contracts -vv",
+    "test:model": "node scripts/probes.ts",
+    "test:indexer": "node tests/e2e/indexer.ts",
+    "test:capacity": "node tests/e2e/capacity.ts"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "5.6.1",
+    "lucide-react": "1.94.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "viem": "2.58.14",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "oxlint": "1.98.0",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
+  }
+}

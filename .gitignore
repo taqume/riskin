@@ -1,0 +1,15 @@
+.coordination/
+.DS_Store
+.serena/
+.env*
+!.env.example
+node_modules/
+dist/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
+.runtime/
+.playwright-cli/
+test-results/
+playwright-report/
+.claude/worktrees/
