@@ -64,7 +64,7 @@ export function geminiProbe(
             systemInstruction: {
               parts: [
                 {
-                  text: 'Simulate valueless test tokens. Choose one action from the strategy and closed candles. BUY spends tUSDC, SELL and REDUCE spend tMON. Respect available funds and limits. Use entry for BUY, exit for SELL or REDUCE. WAIT if unsure.',
+                  text: 'Simulate valueless test tokens. Choose one action from the strategy and recorded prices. BUY spends tUSDC, SELL and REDUCE spend tMON. Respect available funds and limits. Use entry for BUY, exit for SELL or REDUCE. WAIT if unsure.',
                 },
               ],
             },

@@ -1,8 +1,10 @@
+import { nextDecision, decisionValid } from '../api/external.ts'
+import { manualWallet, NotSigned } from './manual.ts'
 import { decisionDigest } from '../../packages/shared/proof.ts'
 import { failedActivity } from './failure.ts'
 import { keccak256, toHex, parseEventLogs, type Address } from 'viem'
 import { existsSync } from 'node:fs'
-import { rpc, manifest, signer, confirmed, chain } from '../../packages/chain/node.ts'
+import { rpc, liquidity, manifest, signer, confirmed, chain } from '../../packages/chain/node.ts'
 import { list, details } from '../../packages/chain/read.ts'
 import { VaultAbi, MarketAbi } from '../../packages/chain/abi.ts'
 import { formatAmount as fmt } from '../../packages/shared/economy.ts'
@@ -15,9 +17,30 @@ import { decode, validateSnapshot } from './model.ts'
 
 process.umask(0o077)
 const m = await manifest()
-const { account, wallet } = await signer(1)
+const { account, wallet } = process.argv.includes('--metamask')
+  ? { account: m.executor, wallet: manualWallet(m.executor) }
+  : await signer(1)
 if (account !== m.executor) throw Error('Worker signer mismatch')
-const s = store(m.factory)
+const unattended = chain.id === 10143 && !process.argv.includes('--metamask')
+const owners = new Set(
+  (process.env.EXECUTION_OWNERS ?? '')
+    .toLowerCase()
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => /^0x[0-9a-f]{40}$/.test(x)),
+)
+if (
+  unattended &&
+  (!owners.size ||
+    account.toLowerCase() === process.env.DEPLOYER_ADDRESS?.toLowerCase() ||
+    owners.has(account.toLowerCase()))
+)
+  throw Error('Separate signer and explicit EXECUTION_OWNERS required')
+const s = store(m.factory, m.amm)
+s.db.exec(`CREATE TABLE IF NOT EXISTS samples(market TEXT, at INTEGER, price TEXT, PRIMARY KEY(market,at));
+CREATE TABLE IF NOT EXISTS worker_lock(id INTEGER PRIMARY KEY, pid INTEGER, until INTEGER)`)
+const gasFloor = BigInt(process.env.MIN_GAS_WEI || '1')
+if (gasFloor < 1n) throw Error('Invalid gas floor')
 const cap = Number(process.env.MAX_MODEL_CALLS_PER_DAY ?? 100)
 if (!Number.isSafeInteger(cap) || cap < 0) throw Error('Invalid quota')
 async function send(address: Address, method: 'close' | 'activate') {
@@ -72,10 +95,12 @@ async function processVault(address: Address) {
   const block = await rpc.getBlock(),
     now = Number(block.timestamp)
   const { a, t, l, personal, price, market } = await details(address, block.number)
+  if (unattended && !owners.has(a.owner.toLowerCase())) return
+  if (m.amm && market !== m.amm) throw Error('Market mismatch')
+  if (!(await reconcile(address))) return
   if (!personal && block.timestamp >= t.endsAt && [0, 1, 5].includes(l.state)) return send(address, 'close')
   if (!personal && l.state === 0 && block.timestamp >= t.startsAt) return send(address, 'activate')
-  if (!(await reconcile(address)) || l.state !== 1 || block.timestamp >= t.endsAt || !(l.cash || l.base))
-    return
+  if (l.state !== 1 || block.timestamp >= t.endsAt || !(l.cash || l.base)) return
   const plan = s.strategy(a.version, a.owner)
   if (
     !plan ||
@@ -85,19 +110,31 @@ async function processVault(address: Address) {
     )
   )
     return
+  const queued = plan.external && m.amm ? nextDecision(s, address, a.version, l.nonce) : undefined
+  if (plan.external && !queued) return
   const today = l.day === block.timestamp / 86400n
   const budget = a.rules.dailyBudget - (today ? l.spent : 0n)
-  if ((today && l.trades >= a.rules.dailyTrades) || (!l.base && !budget)) return
+  if (!queued && ((today && l.trades >= a.rules.dailyTrades) || (!l.base && !budget))) return
   const slot = Math.floor(now / (plan.intervalMinutes * 60)) * plan.intervalMinutes * 60
-  const id = keccak256(toHex([chain.id, address, a.version, slot].join('/')))
+  const id = queued?.id ?? keccak256(toHex([chain.id, address, a.version, slot].join('/')))
+  if (m.amm) {
+    s.db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?)').run(market, now, fmt(price))
+    s.db.prepare('DELETE FROM samples WHERE market=? AND at<?').run(market, now - 86400)
+  }
   if (s.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(id)) return
   // The published scenario schedule is flat before the terminal tick. These are synthetic closes.
   const obs = {
-    source: 'Controlled schedule v1',
+    source: m.pair ? 'Uniswap V2 Core' : m.amm ? 'RISKIN AMM v1' : 'Controlled schedule v1',
+    liquidity: await liquidity(m,block.number),
     market: 'tMON-tUSDC',
     at: now,
     snapshotId: id,
-    closes: [2, 1, 0].map((n) => ({ at: Math.floor(now / 60) * 60 - n * 60, price: fmt(price) })),
+    closes: m.amm
+      ? s.db
+          .prepare('SELECT at,price FROM samples WHERE market=? AND at<=? ORDER BY at DESC LIMIT 12')
+          .all(market, now)
+          .reverse()
+      : [2, 1, 0].map((n) => ({ at: Math.floor(now / 60) * 60 - n * 60, price: fmt(price) })),
     cash: fmt(l.cash),
     base: fmt(l.base, 18),
     maxBuy: fmt(a.rules.maxBuy),
@@ -106,6 +143,7 @@ async function processVault(address: Address) {
   }
   const waiting: Activity = {
     at: now,
+    marketSource: m.pair ? 'Uniswap V2 Core' : m.amm ? 'RISKIN AMM v1' : undefined,
     decisionId: id,
     strategyVersion: a.version,
     agentId: String(a.agentId),
@@ -121,10 +159,18 @@ async function processVault(address: Address) {
       .run(id, address, slot, String(l.nonce), stringify(obs), stringify(waiting)).changes
   )
     return
+  if (queued && m.pair && queued.reserves !== JSON.stringify(obs.liquidity)) {
+    s.record(id,{...waiting,source:'External',status:'Rejected',policy:'rejected',reason:'Pair reserves changed'})
+    return
+  }
   const total = Number(
-    s.db.prepare('SELECT count(*) AS n FROM jobs WHERE slot>=?').get(Math.floor(now / 86400) * 86400)?.n,
+    s.db
+      .prepare(
+        "SELECT count(*) AS n FROM jobs WHERE slot>=? AND json_extract(activity, '$.source') IS NOT 'External'",
+      )
+      .get(Math.floor(now / 86400) * 86400)?.n,
   )
-  if (total > cap) {
+  if (!queued && total > cap) {
     s.record(id, { ...waiting, status: 'Skipped', reason: 'Model quota reached' })
     return
   }
@@ -142,22 +188,29 @@ async function processVault(address: Address) {
   try {
     const snapshot = validateSnapshot(obs, chain.id === 10143 ? Math.floor(Date.now() / 1000) : now)
     const enabled = process.env.ENABLE_GEMINI === 'yes'
-    const provider = tradingProvider(
-      plan.cloudConsent,
-      enabled,
-      enabled && plan.cloudConsent ? freeTierKey() : undefined,
-    )
-    const raw = await provider.decide(plan.goal, snapshot)
+    const provider = queued
+      ? undefined
+      : tradingProvider(plan.cloudConsent, enabled, enabled && plan.cloudConsent ? freeTierKey() : undefined)
+    const raw = provider ? await provider.decide(plan.goal, snapshot) : ''
     stage = 'Invalid model response'
-    const decision = decode(raw)
+    const decision = queued
+      ? {
+          action: queued.action,
+          atomic: BigInt(queued.amountInAtomic),
+          buy: queued.action === 'BUY',
+          noop: queued.action === 'WAIT',
+          reason: queued.reason,
+          conflict: false,
+        }
+      : decode(raw)
     activity = {
       ...waiting,
-      model: provider.id,
+      model: provider?.id ?? plan.external,
       orderNonce: String(l.nonce),
       action: decision.action,
       policy: decision.noop ? 'not-needed' : undefined,
       amountIn: String(decision.atomic),
-      source: 'AI',
+      source: queued ? 'External' : 'AI',
       status: 'Decision',
       reason: decision.reason,
     }
@@ -170,6 +223,16 @@ async function processVault(address: Address) {
       return
     }
     if (decision.noop) return
+    if (
+      decision.atomic <= 0n ||
+      (today && l.trades >= a.rules.dailyTrades) ||
+      (decision.buy
+        ? decision.atomic > a.rules.maxBuy || decision.atomic > budget || decision.atomic > l.cash
+        : decision.atomic > a.rules.maxSell || decision.atomic > l.base)
+    ) {
+      s.record(id, { ...activity, policy: 'rejected', status: 'Rejected', rejection: 'Outside vault limits' })
+      return
+    }
     stage = 'Stale observation or changed authorization'
     const latest = await rpc.getBlock()
     validateSnapshot(snapshot, Number(latest.timestamp))
@@ -182,6 +245,7 @@ async function processVault(address: Address) {
       abi: MarketAbi,
       functionName: 'quote',
       args: [decision.buy, amount],
+      blockNumber: block.number,
     })
     const { request } = await rpc.simulateContract({
       account,
@@ -190,6 +254,22 @@ async function processVault(address: Address) {
       functionName: 'executeSwap',
       args: [decision.buy, amount, minOut, block.timestamp + 60n, l.nonce, digest],
     })
+    if (
+      stopping ||
+      !s.db.prepare('SELECT id FROM worker_lock WHERE pid=? AND until>?').get(process.pid, Date.now())
+    ) {
+      s.record(id, { ...activity, status: 'Skipped', rejection: 'Worker stopping' })
+      return
+    }
+    if (queued && !decisionValid(s, id)) {
+      s.record(id, {
+        ...activity,
+        status: 'Expired',
+        policy: 'rejected',
+        rejection: 'Credential or request expired',
+      })
+      return
+    }
     activity.policy = 'passed'
     activity.status = 'Signing'
     s.record(id, activity)
@@ -199,6 +279,10 @@ async function processVault(address: Address) {
     await confirmed(activity.hash)
     await reconcile(address)
   } catch (err) {
+    if (err instanceof NotSigned) {
+      s.record(id, { ...activity, status: 'Skipped', rejection: 'Manual signature declined or expired' })
+      return
+    }
     if (stage === 'Model or observation unavailable' && err instanceof Error) {
       if (err.name === 'TimeoutError') stage = 'Model request timed out'
       if (err.message === 'Gemini unavailable (HTTP 429)') stage = 'Model quota reached'
@@ -208,23 +292,70 @@ async function processVault(address: Address) {
 }
 async function tick() {
   if ((await rpc.getChainId()) !== chain.id) throw Error('Network mismatch')
-  const addresses = await list(m.factory, await rpc.getBlockNumber())
+  if ((await rpc.getBalance({ address: account })) < gasFloor) {
+    console.warn('Executor below gas reserve, no writes')
+    s.db.exec('DELETE FROM heartbeat')
+    return
+  }
+  const head = await rpc.getBlock()
+  if (m.amm) {
+    const price = await rpc.readContract({
+      address: m.amm,
+      abi: MarketAbi,
+      functionName: 'price',
+      blockNumber: head.number,
+    })
+    s.db
+      .prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?)')
+      .run(m.amm, Number(head.timestamp), fmt(price))
+    s.db.prepare('DELETE FROM samples WHERE market=? AND at<?').run(m.amm, Number(head.timestamp) - 86400)
+  }
+  const addresses = await list(m.factory, head.number)
   for (const address of addresses) {
+    if (stopping) break
+    if (
+      !s.db
+        .prepare('UPDATE worker_lock SET until=? WHERE id=1 AND pid=?')
+        .run(Date.now() + 180000, process.pid).changes
+    )
+      throw Error('Worker lease lost')
     try {
       await processVault(address)
     } catch {
       console.warn('Worker deferred', address)
     }
   }
-  if (existsSync('.runtime/decision') || (process.env.ENABLE_GEMINI === 'yes' && freeTierKey()))
+  if (m.amm || existsSync('.runtime/decision') || (process.env.ENABLE_GEMINI === 'yes' && freeTierKey()))
     s.db.prepare('INSERT OR REPLACE INTO heartbeat VALUES(1,?)').run(Date.now())
 }
-for (;;) {
-  try {
-    await tick()
-  } catch {
-    console.warn('RPC unavailable')
+let stopping = false
+for (const signal of ['SIGTERM', 'SIGINT'] as const)
+  process.once(signal, () => {
+    stopping = true
+  })
+if (
+  !s.db
+    .prepare(
+      'INSERT INTO worker_lock VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET pid=excluded.pid,until=excluded.until WHERE until<?',
+    )
+    .run(process.pid, Date.now() + 180000, Date.now()).changes
+)
+  throw Error('Worker already running')
+try {
+  // No send can happen before the durable Signing transition. Never replay an abandoned model request.
+  s.db
+    .exec(`UPDATE jobs SET activity=json_set(activity,'$.status','Skipped','$.rejection','Interrupted before signing')
+    WHERE json_extract(activity,'$.status')='Pending'`)
+  while (!stopping) {
+    try {
+      await tick()
+    } catch {
+      console.warn('RPC unavailable')
+    }
+    if (process.argv.includes('--once')) break
+    await new Promise((r) => setTimeout(r, chain.id === 10143 ? 12000 : 5000))
   }
-  if (process.argv.includes('--once')) break
-  await new Promise((r) => setTimeout(r, 5000))
+} finally {
+  s.db.prepare('DELETE FROM worker_lock WHERE pid=?').run(process.pid)
+  s.db.close()
 }

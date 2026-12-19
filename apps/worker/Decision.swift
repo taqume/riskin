@@ -6,7 +6,7 @@ import FoundationModels
         guard SystemLanguageModel.default.availability == .available,
               let prompt = readLine() else { exit(2) }
         let session = LanguageModelSession(instructions: """
-        You run a valueless token simulation. Select one action based on this user's goal, closed candles and balances.
+        You run a valueless token simulation. Select one action based on this user's goal, recorded prices and balances.
         BUY spends tUSDC. SELL and REDUCE spend existing tMON. Never exceed the stated bounds.
         Use entry only for BUY, exit only for SELL or REDUCE. Never trade on insufficient data. Select WAIT if unsure. Amount is in whole token units including decimals.
         """)

@@ -8,7 +8,8 @@ import { formatAmount } from '../../packages/shared/economy.ts'
 export async function sync(m: Manifest, s: Store) {
   const db = s.db
   // Events and cursor are connection-local and rebuilt from the deployment block.
-  const end = Number(await rpc.getBlockNumber())
+  const head = await rpc.getBlock()
+  const end = Number(head.number)
   let tip = db.prepare('SELECT * FROM cursor ORDER BY height DESC LIMIT 1').get()
   while (
     tip &&
@@ -23,9 +24,31 @@ export async function sync(m: Manifest, s: Store) {
   }
   if (tip && Number(tip.height) === end) return BigInt(end)
   const addresses = await list(m.factory, BigInt(end))
-  for (let start = tip ? Number(tip.height) + 1 : m.block; start <= end; start += 100) {
+  // The factory only logs vault creation. Its registry is append-only.
+  // With zero vaults there can be no prior vault events on this canonical chain.
+  if (!addresses.length) {
+    db.prepare('INSERT OR REPLACE INTO cursor VALUES(?,?)').run(end, head.hash)
+    return head.number
+  }
+  let start = tip ? Number(tip.height) + 1 : m.block
+  // Skip empty history only when the registry confirms it at a canonical block.
+  if (m.chainId === 10143 && !tip && end - start > 500) {
+    let high = end
+    while (high - start > 100) {
+      const mid = Math.floor((start + high) / 2)
+      // A historical state call is only an optimization. Scan all unproven ranges on failure.
+      const count = await rpc.readContract({
+        address: m.factory, abi: FactoryAbi, functionName: 'count', blockNumber: BigInt(mid),
+      }).catch(() => undefined)
+      if (count === undefined) break
+      if (count === 0n) start = mid + 1
+      else high = mid
+    }
+    if ((await rpc.getBlock({ blockNumber: head.number })).hash !== head.hash) throw Error('Chain changed')
+  }
+  for (; start <= end; start += 100) {
     const last = Math.min(end, start + 99)
-    const boundary = await rpc.getBlock({ blockNumber: BigInt(last) })
+    const boundary = last === end ? head : await rpc.getBlock({ blockNumber: BigInt(last) })
     const logs = await rpc.getLogs({
       address: [m.factory, ...addresses],
       fromBlock: BigInt(start),

@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs'
 import type { Activity, Address, Strategy } from '../packages/shared/types.ts'
 export const stringify = (obj: unknown) =>
   JSON.stringify(obj, (_, v) => (typeof v === 'bigint' ? String(v) : v))
-export function store(key: string) {
+export function store(key: string, amm?:Address) {
   mkdirSync('.runtime', { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(key === ':memory:' ? key : '.runtime/' + key + '.sqlite')
   db.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
@@ -23,7 +23,7 @@ export function store(key: string) {
         .get(version, owner.toLowerCase())
       if (!row) return undefined
       try {
-        if (strategyVersion(owner, String(row.salt) as Address, String(row.body)) !== version)
+        if (strategyVersion(owner, String(row.salt) as Address, String(row.body),amm) !== version)
           return undefined
         return JSON.parse(String(row.body)) as Strategy
       } catch {

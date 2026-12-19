@@ -8,6 +8,7 @@ export type Rules = {
   slippageBps: number
 }
 export type Strategy = Rules & {
+  external?: 'algorithmic' | 'external-ai'
   cloudConsent?: 'gemini-3.5-flash-lite'
   name: string
   goal: string
@@ -29,6 +30,7 @@ export type Terms = {
   up: boolean
 }
 export type Activity = {
+  marketSource?: 'RISKIN AMM v1' | 'Uniswap V2 Core'
   model?: string
   orderNonce?: string
   verifiedContent?: boolean
@@ -42,7 +44,7 @@ export type Activity = {
   principal?: string
   policyHash?: Address
   at: number
-  source: 'AI' | 'Scenario' | 'Chain' | 'Worker'
+  source: 'AI' | 'External' | 'Scenario' | 'Chain' | 'Worker'
   action: string
   reason: string
   status: string
@@ -55,6 +57,7 @@ export type Vault = Rules &
     totalFees: string
     bondReturn: string
     modelBound: boolean
+    external?: Strategy['external']
     decisionModel?: string
     netReturnBps: number | null
     address: Address
@@ -81,6 +84,8 @@ export type Vault = Rules &
   }
 export type State = {
   creators: Record<string, CreatorRecord | null>
+  liquidity?: {pair:Address; cash:string; base:string}
+  amm?: Address
   economyVersion: 2
   chainId: 10143 | 31337
   block: number

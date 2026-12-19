@@ -1,12 +1,15 @@
+import { liquidity } from './node.ts'
 import { decisionDigest } from '../shared/proof.ts'
 import {creatorRecords} from '../shared/history.ts'
 import { outcome, returnBps } from '../shared/economy.ts'
 import { type Address, zeroAddress } from 'viem'
-import { rpc, type Manifest } from './node.ts'
+import { context, type Manifest } from './node.ts'
 import { FactoryAbi, TestAssetAbi, VaultAbi, MarketAbi } from './abi.ts'
 import type { Vault, State } from '../shared/types.ts'
 import type { Store } from '../../database/store.ts'
 
+// Only caller-independent views in this module may run through Multicall3.
+const { rpc } = context(undefined, true)
 export const states = [
   'FUNDING',
   'ACTIVE',
@@ -50,20 +53,25 @@ export async function snapshot(
   const token = { address: m.usdc, abi: TestAssetAbi, blockNumber }
   const allowance = (spender: Address) =>
     rpc.readContract({ ...token, functionName: 'allowance', args: [account, spender] })
-  const addresses = await list(m.factory, blockNumber)
+  const anonymous = account === zeroAddress
+  const [addresses, balance, factoryAllowance] = await Promise.all([
+    list(m.factory, blockNumber),
+    anonymous ? 0n : rpc.readContract({ ...token, functionName: 'balanceOf', args: [account] }),
+    anonymous ? 0n : allowance(m.factory),
+  ])
   const vaults = await Promise.all(
     addresses.map(async (address): Promise<Vault> => {
       const contract = { address, abi: VaultAbi, blockNumber }
       const [{ a, t, l, market, price, personal }, deposit, claimed, approved] = await Promise.all([
         details(address, blockNumber),
-        rpc.readContract({ ...contract, functionName: 'deposited', args: [account] }),
-        rpc.readContract({ ...contract, functionName: 'claimed', args: [account] }),
-        allowance(address),
+        anonymous ? 0n : rpc.readContract({ ...contract, functionName: 'deposited', args: [account] }),
+        anonymous ? false : rpc.readContract({ ...contract, functionName: 'claimed', args: [account] }),
+        anonymous ? 0n : allowance(address),
       ])
       const r = a.rules
       const activity = s.history(address)
       for (const entry of activity) {
-        if (entry.source !== 'AI' || entry.status !== 'Confirmed' || !entry.model) continue
+        if ((entry.source !== 'AI' && entry.source !== 'External') || entry.status !== 'Confirmed' || !entry.model) continue
         const fill = activity.find(x=>x.source==='Chain' && x.hash===entry.hash && x.decisionId===entry.decisionId && x.amountIn===entry.amountIn && x.action===(entry.action==='REDUCE'?'SELL':entry.action))
         try {
           entry.verifiedContent = !!fill && entry.strategyVersion===a.version &&
@@ -147,7 +155,8 @@ export async function snapshot(
         totalFees,
         bondReturn: String(t.collateral - l.lossPaid),
         modelBound,
-        decisionModel: plan ? plan.cloudConsent ?? 'Apple Foundation Models' : undefined,
+        external: plan?.external,
+        decisionModel: plan ? plan.external ?? plan.cloudConsent ?? 'Apple Foundation Models' : undefined,
         netReturnBps,
         deposited: String(personal ? (positions.get(a.owner) ?? 0n) : deposit),
         claimed,
@@ -160,6 +169,8 @@ export async function snapshot(
   const heartbeat = s.db.prepare('SELECT at FROM heartbeat WHERE id=1').get()
   return {
     creators: creatorRecords(vaults),
+    amm: m.amm,
+    liquidity: await liquidity(m,blockNumber),
     economyVersion: 2,
     chainId: m.chainId as 31337 | 10143,
     block: Number(blockNumber),
@@ -168,8 +179,8 @@ export async function snapshot(
     executor: m.executor,
     usdc: m.usdc,
     mon: m.mon,
-    balance: String(await rpc.readContract({ ...token, functionName: 'balanceOf', args: [account] })),
-    factoryAllowance: String(await allowance(m.factory)),
+    balance: String(balance),
+    factoryAllowance: String(factoryAllowance),
     vaults,
     geminiEnabled: process.env.ENABLE_GEMINI === 'yes',
     workerOnline: !!heartbeat && Date.now() - Number(heartbeat.at) < 45000,

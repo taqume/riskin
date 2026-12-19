@@ -26,12 +26,15 @@ export const schema = z
     dailyTrades: positive.max(1000),
     slippageBps: z.number().int().min(0).max(500),
     durationMinutes: positive.max(43200),
+    external: z.enum(['algorithmic','external-ai']).optional(),
     cloudConsent: z.literal('gemini-3.5-flash-lite').optional(),
     intervalMinutes: z.union([z.literal(15), z.literal(60), z.literal(240)]),
   })
   .superRefine((s, ctx) => {
+    if (s.external && s.cloudConsent) ctx.addIssue({code:'custom',path:['external'],message:'Choose one decision source'})
     if (BigInt(s.maxBuy) > BigInt(s.capital))
       ctx.addIssue({ code: 'custom', path: ['maxBuy'], message: 'Single buy exceeds personal capital' })
+    if (s.external && s.cloudConsent) ctx.addIssue({code:'custom',path:['external'],message:'Choose one decision source'})
     if (BigInt(s.maxBuy) > BigInt(s.dailyBudget))
       ctx.addIssue({ code: 'custom', path: ['maxBuy'], message: 'Single buy exceeds daily budget' })
     const { draft, warnings } = parse(s.goal)

@@ -70,3 +70,29 @@ test('a missing model executable returns an error rather than a synthetic trade'
     rmdirSync(dir)
   }
 })
+
+test('AMM accepts sparse actual samples and rejects invented or reordered samples', () => {
+  const snapshot = {
+    source: 'RISKIN AMM v1',
+    at: 200,
+    market: 'tMON-tUSDC',
+    snapshotId: 'amm',
+    cash: '10',
+    base: '0',
+    maxBuy: '5',
+    maxSell: '1',
+    remainingBudget: '5',
+    closes: [
+      { at: 198, price: '1.01' },
+      { at: 200, price: '1.02' },
+    ],
+  }
+  validateSnapshot(snapshot, 201)
+  for (const closes of [
+    [],
+    snapshot.closes.slice(0, 1),
+    snapshot.closes.slice().reverse(),
+    [{ at: 200, price: '0' }],
+  ])
+    assert.throws(() => validateSnapshot({ ...snapshot, closes }, 201))
+})

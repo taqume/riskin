@@ -1,3 +1,5 @@
+import { monUsd } from './reference.ts'
+import { external } from './external.ts'
 import { strategyVersion } from '../../packages/shared/proof.ts'
 import { createServer } from 'node:http'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -10,8 +12,10 @@ import { parse, schema } from './strategy.ts'
 import { sync } from './indexer.ts'
 process.umask(0o077)
 const m = await manifest(),
-  s = store(m.factory)
+  s = store(m.factory,m.amm)
 let running: Promise<bigint> | undefined
+const reads = new Map<string, ReturnType<typeof snapshot>>()
+let windowStart=Date.now(),requests=0
 const api = createServer(async (req, res) => {
   res.setHeader('Content-Type', 'application/json')
   res.setHeader('Cache-Control', 'no-store')
@@ -23,7 +27,14 @@ const api = createServer(async (req, res) => {
     reply({ code, message, field, retryable: status >= 500, requestId: randomUUID() }, status)
   }
   try {
+    if (Date.now()-windowStart>=60000){windowStart=Date.now();requests=0}
+    if(++requests>600)return fail('RATE_LIMIT','Too many requests',429)
     const url = new URL(req.url!, 'http://localhost')
+    if (req.method === 'GET' && url.pathname === '/api/mon-usd') return reply(await monUsd())
+    if (url.pathname.startsWith('/api/v1/')) {
+      if (!m.amm || !(await external(req,res,m,s))) return fail('NOT_FOUND','AMM integration unavailable',404)
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return reply({
         chainId: m.chainId,
@@ -38,7 +49,14 @@ const api = createServer(async (req, res) => {
         running = undefined
       })
       const blockNumber = await running
-      return reply(await snapshot(m, s, account ? getAddress(account) : undefined, blockNumber))
+      const owner = account ? getAddress(account) : undefined
+      const key = String(blockNumber) + ':' + (owner ?? '')
+      let read = reads.get(key)
+      if (!read) {
+        read = snapshot(m, s, owner, blockNumber).finally(() => reads.delete(key))
+        reads.set(key, read)
+      }
+      return reply(await read)
     }
     if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json'))
       return fail('NOT_FOUND', 'Unknown endpoint', 404)
@@ -56,6 +74,7 @@ const api = createServer(async (req, res) => {
         return reply(schema.parse(input))
       case '/api/strategy/prepare': {
         const strategy = schema.parse(input.strategy)
+        if (strategy.external && !m.amm) return fail('MARKET','AMM required',400)
         if (strategy.cloudConsent && process.env.ENABLE_GEMINI !== 'yes')
           return fail('MODEL', 'Gemini disabled', 400)
         const owner = getAddress(
@@ -65,7 +84,7 @@ const api = createServer(async (req, res) => {
             .parse(input.owner),
         )
         const salt = toHex(randomBytes(32))
-        const version = strategyVersion(owner, salt, stringify(strategy))
+        const version = strategyVersion(owner, salt, stringify(strategy),m.amm)
         s.db
           .prepare('INSERT INTO strategies VALUES(?,?,?,?)')
           .run(version, owner.toLowerCase(), stringify(strategy), salt)

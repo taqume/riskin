@@ -7,31 +7,50 @@ import {
   type Address,
   type Hex,
 } from 'viem'
+import { monadTestnet } from 'viem/chains'
+import { ankr, foundation, infra, publicReads } from './monad.ts'
+import { parseAbi } from 'viem'
 import { FactoryAbi } from './abi.ts'
 import { readFileSync } from 'node:fs'
 
-export const local = 'http://127.0.0.1:18545'
-export const testnet = 'https://testnet-rpc.monad.xyz'
-export function context(id = Number(process.env.CHAIN_ID ?? 31337)) {
+const port=Number(process.env.ANVIL_PORT??18545)
+if(!Number.isInteger(port)||port<1024||port>65535)throw Error('Invalid Anvil port')
+export const local = 'http://127.0.0.1:'+port
+export const testnet = foundation
+const testnetReads = process.env.RPC_URL ? publicReads([process.env.RPC_URL]) : publicReads([infra, foundation], ankr, true, true)
+export function context(id = Number(process.env.CHAIN_ID ?? 31337), batchViews = false) {
   if (id !== 10143 && id !== 31337) throw Error('Only Anvil or Monad Testnet')
-  const url = id === 31337 ? local : process.env.RPC_URL || testnet
+  const url = id === 31337 ? local : process.env.RPC_URL || infra
   const chain = defineChain({
     id,
+    ...(id === 10143 && batchViews ? { contracts: monadTestnet.contracts } : {}),
     name: id === 31337 ? 'Anvil' : 'Monad Testnet',
     nativeCurrency: { name: 'MON', symbol: 'MON', decimals: 18 },
     rpcUrls: { default: { http: [url] } },
   })
   const rpc = createPublicClient({
     chain,
-    transport: http(url, { batch: { wait: 5 } }),
+    transport: id === 10143 ? testnetReads : http(url, { batch: { wait: 5, batchSize: 1000 } }),
+    ...(id === 10143 && batchViews ? { batch: { multicall: { wait: 8 } } } : {}),
     cacheTime: 0,
-    pollingInterval: 250,
+    pollingInterval: id === 10143 ? 1500 : 250,
   })
   return { rpc, chain }
 }
 export const { rpc, chain } = context()
-export const path = '.runtime/' + chain.id + '.json'
+export const dexMode = process.env.RISKIN_MARKET === 'dex'
+export const ammMode = dexMode || process.env.RISKIN_MARKET === 'amm'
+export const path = '.runtime/' + chain.id + (dexMode ? '.dex.json' : ammMode ? '.amm.json' : '.json')
+export async function marketAddress(factory: Address) {
+  if (!ammMode) return undefined
+  const amm=await rpc.readContract({address:factory,abi:parseAbi(['function amm() view returns(address)']),functionName:'amm'})
+  if(!await rpc.getCode({address:amm})) throw Error('Missing AMM')
+  return amm
+}
 export type Manifest = {
+  pair?: Address
+  dex?: Address
+  amm?: Address
   factory: Address
   executor: Address
   usdc: Address
@@ -65,7 +84,34 @@ export async function manifest() {
   const receipt = await rpc.getTransactionReceipt({ hash: data.hash })
   if (receipt.status !== 'success' || receipt.contractAddress?.toLowerCase() !== data.factory.toLowerCase())
     throw Error('Deployment mismatch')
+  if (data.amm !== await marketAddress(data.factory)) throw Error('Market mismatch')
+  if (dexMode) {
+    const abi = parseAbi(['function pair() view returns(address)','function dex() view returns(address)','function getPair(address,address) view returns(address)','function token0() view returns(address)','function token1() view returns(address)'])
+    const [dex,pair,adapterPair] = await Promise.all([
+      rpc.readContract({address:data.factory,abi,functionName:'dex'}),
+      rpc.readContract({address:data.factory,abi,functionName:'pair'}),
+      rpc.readContract({address:data.amm!,abi,functionName:'pair'}),
+    ])
+    const [found,a,b] = await Promise.all([
+      rpc.readContract({address:dex,abi,functionName:'getPair',args:[data.usdc,data.mon]}),
+      rpc.readContract({address:pair,abi,functionName:'token0'}),
+      rpc.readContract({address:pair,abi,functionName:'token1'}),
+    ])
+    if (found!==pair || adapterPair!==pair || [a,b].sort().join()!==[data.usdc,data.mon].sort().join())
+      throw Error('Unexpected Uniswap V2 pair')
+    data.pair=pair
+    data.dex=dex
+  } else if(data.pair || data.dex) throw Error('Unexpected venue')
   return data
+}
+
+export async function liquidity(m: Manifest, blockNumber: bigint) {
+  if (!m.pair) return
+  const [r0,r1] = await rpc.readContract({address:m.pair,blockNumber,
+    abi:parseAbi(['function getReserves() view returns(uint112,uint112,uint32)']),functionName:'getReserves'})
+  if (!r0 || !r1) throw Error('Empty pair')
+  const [cash,base] = BigInt(m.usdc)<BigInt(m.mon) ? [r0,r1] : [r1,r0]
+  return {pair:m.pair,cash:String(cash),base:String(base)}
 }
 export async function signer(index: number) {
   const role = index === 0 ? 'DEPLOYER' : 'WORKER'

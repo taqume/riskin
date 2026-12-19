@@ -2,11 +2,15 @@ import { execFile } from 'node:child_process'
 import { z } from 'zod'
 import { parseAmount } from '../../packages/shared/economy.ts'
 export const observation = z.strictObject({
-  source: z.literal('Controlled schedule v1'),
+  source: z.enum(['Controlled schedule v1', 'RISKIN AMM v1', 'Uniswap V2 Core']),
+  liquidity: z.strictObject({pair:z.string().regex(/^0x[a-fA-F0-9]{40}$/),cash:z.string().regex(/^[1-9]\d*$/),base:z.string().regex(/^[1-9]\d*$/)}).optional(),
   market: z.literal('tMON-tUSDC'),
   at: z.number().int(),
   snapshotId: z.string().min(1),
-  closes: z.array(z.strictObject({ at: z.number().int(), price: z.literal('1') })).length(3),
+  closes: z
+    .array(z.strictObject({ at: z.number().int(), price: z.string().regex(/^1(?:\.\d{1,6})?$/) }))
+    .min(1)
+    .max(12),
   cash: z.string(),
   base: z.string(),
   maxBuy: z.string(),
@@ -17,9 +21,14 @@ export type Observation = z.infer<typeof observation>
 export function validateSnapshot(input: unknown, now: number) {
   const x = observation.parse(input)
   if (
+    (x.source === 'Uniswap V2 Core') !== !!x.liquidity ||
     x.at > now ||
     now - x.at > 60 ||
-    x.closes.some((c, i) => c.at !== Math.floor(x.at / 60) * 60 - (2 - i) * 60)
+    (x.source === 'Controlled schedule v1'
+      ? x.closes.length !== 3 ||
+        x.closes.some((c, i) => c.price !== '1' || c.at !== Math.floor(x.at / 60) * 60 - (2 - i) * 60)
+      : x.closes.at(-1)?.at !== x.at ||
+        x.closes.some((c, i) => Number(c.price) > 1.05 || (i > 0 && c.at <= x.closes[i - 1].at)))
   )
     throw Error('Stale data')
   return x
@@ -74,7 +83,8 @@ export function modelInput(goal: string, market: Observation) {
     market: market.market,
     source: market.source,
     time: market.at,
-    closes: market.closes,
+    reservesAtomic: market.liquidity,
+    ...(market.source !== 'Controlled schedule v1' ? { spotSamples: market.closes } : { closes: market.closes }),
     available: market.cash + ' tUSDC',
     maximumBuy: market.maxBuy + ' tUSDC',
     maximumSell: market.maxSell + ' tMON',

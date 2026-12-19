@@ -20,7 +20,7 @@ export function failedActivity(activity: Activity, stage: string, err: unknown):
       rejection: 'Policy check unavailable',
     }
   }
-  if (activity.source === 'AI')
+  if (activity.source === 'AI'||activity.source==='External')
     return {
       ...activity,
       status: 'Rejected',

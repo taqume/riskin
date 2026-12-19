@@ -1,8 +1,26 @@
-import { encodeFunctionData, getAddress, type EIP1193Provider, type Abi } from 'viem'
+import { ankr, foundation, infra, publicReads } from './monad.ts'
+import { preflightRead, rpcError } from './rpcError.ts'
+import { toHex, encodeFunctionData, getAddress, type EIP1193Provider, type Abi } from 'viem'
 import type { Address, State, Command, Strategy } from '../shared/types.ts'
 import { validateBacking } from '../shared/economy.ts'
 import { strategyVersion } from '../shared/proof.ts'
 import { FactoryAbi, TestAssetAbi, VaultAbi } from './abi.ts'
+
+const testnetReads = publicReads([foundation, infra], ankr, true, true)({})
+
+export async function testnetReceipt(hash: Address) {
+  if (!/^0x[0-9a-f]{64}$/i.test(hash)) throw Error('Invalid transaction hash')
+  const receipt = await testnetReads.request({ method: 'eth_getTransactionReceipt', params: [hash] })
+  if (!receipt) return null
+  if (receipt.transactionHash.toLowerCase() !== hash.toLowerCase() ||
+    !['0x0', '0x1'].includes(receipt.status) || !receipt.blockNumber) throw Error('Invalid receipt')
+  return receipt
+}
+
+export function clearReceipt(account: Address, id: number, hash: Address) {
+  const key = 'riskin:' + id + ':' + account.toLowerCase()
+  if (localStorage.getItem(key) === hash) localStorage.removeItem(key)
+}
 
 function provider() {
   const w = (window as Window & { ethereum?: EIP1193Provider }).ethereum
@@ -10,17 +28,30 @@ function provider() {
   return w
 }
 async function api<T>(route: string, body?: unknown): Promise<T> {
-  const r = await fetch('/api/' + route, {
-    signal: AbortSignal.timeout(20000),
+  const signal = AbortSignal.timeout(20000)
+  const url = '/api/' + route
+  let r = await fetch(url, {
+    signal,
     ...(body
       ? { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }
       : {}),
   })
+  if (!body && r.status === 503 && (route === 'state' || route.startsWith('state?'))) {
+    await new Promise(resolve => setTimeout(resolve, 2500))
+    r = await fetch(url, { signal })
+  }
   if (!r.ok) throw Error((await r.json().catch(() => ({}))).message || 'Cannot reach RISKIN API')
   return r.json()
 }
 export function loadState(account?: Address) {
   return api<State>('state' + (account ? '?account=' + account : ''))
+}
+export async function signManagement(account:Address,message:string){
+  const id=await network()
+  if (![31337,10143].includes(id) || !message.startsWith('RISKIN agent management\nChain '+id+'\nFactory ') || message.length>2048)
+    throw Error('Invalid management request')
+  if(getAddress((await provider().request({method:'eth_accounts'}))[0])!==getAddress(account)) throw Error('Account changed')
+  return provider().request({method:'personal_sign',params:[toHex(message),account]})
 }
 export async function connect() {
   return getAddress((await provider().request({ method: 'eth_requestAccounts' }))[0])
@@ -79,7 +110,7 @@ async function encode(c: Command, state: State, account: Address) {
         strategy: s,
         owner: account,
       })
-      if (strategyVersion(account, salt, JSON.stringify(s)) !== version) throw Error('Strategy version mismatch')
+      if (strategyVersion(account, salt, JSON.stringify(s),state.amm) !== version) throw Error('Strategy version mismatch')
       return call(
         state.factory,
         FactoryAbi,
@@ -136,9 +167,12 @@ export async function resume(account: Address, id: number, notify: Notify) {
   if (!hash) return
   for (let i = 0; i < 90; i++) {
     if ((await network()) !== id) throw Error('Wrong wallet network. Receipt still pending.')
-    const receipt = await provider().request({ method: 'eth_getTransactionReceipt', params: [hash] })
+    const receipt = id === 10143
+      ? await testnetReceipt(hash)
+      : await provider().request({ method: 'eth_getTransactionReceipt', params: [hash] })
     if (receipt) {
-      localStorage.removeItem(key)
+      if (receipt.from.toLowerCase() !== account.toLowerCase()) throw Error('Receipt sender mismatch')
+      clearReceipt(account, id, hash)
       if (BigInt(receipt.status) !== 1n) throw Error('Transaction reverted')
       notify('Confirmed', hash)
       return hash
@@ -164,27 +198,34 @@ export async function transact(account: Address, command: Command, notify: Notif
   await check()
   if (busy.has(key)) throw Error('Transaction already pending')
   busy.add(key)
+  let requestingSignature = false
   try {
     if (localStorage.getItem(key)) {
       await resume(account, id, notify)
       throw Error('Previous receipt recovered. Review updated balance before signing.')
     }
     const tx = await encode(command, state, account)
-    if (BigInt(await w.request({ method: 'eth_getBalance', params: [account, 'latest'] })) === 0n)
+    const reader = id === 10143 ? testnetReads : w
+    const gas = await preflightRead(() => reader.request({ method: 'eth_getBalance', params: [account, 'latest'] }))
+    if (BigInt(gas) === 0n)
       throw Error('Insufficient test gas')
-    await w.request({ method: 'eth_call', params: [tx, 'latest'] })
+    await preflightRead(() => reader.request({ method: 'eth_call', params: [tx, 'latest'] }))
     await check()
     notify('Awaiting signature')
+    requestingSignature = true
     const hash = await w.request({
       method: 'eth_sendTransaction',
       params: [{ ...tx, chainId: ('0x' + id.toString(16)) as Address }],
     })
+    requestingSignature = false
     localStorage.setItem(key, hash)
     notify('Submitted', hash)
     await resume(account, id, notify)
     return hash
   } catch (e) {
-    if ((e as { code: number }).code === 4001) throw Error('Signature rejected. No transaction sent.')
+    if ((e as { code: number })?.code === 4001) throw Error('Signature rejected. No transaction sent.')
+    if (id === 10143 && requestingSignature && rpcError(e).limited)
+      throw Error('Wallet submission rate limited')
     throw e
   } finally {
     busy.delete(key)

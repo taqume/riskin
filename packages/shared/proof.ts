@@ -1,11 +1,12 @@
 import { encodeAbiParameters, keccak256, toHex } from 'viem'
 import type { Activity, Address } from './types.ts'
 
-export function strategyVersion(owner: Address, salt: Address, body: string) {
+export function strategyVersion(owner: Address, salt: Address, body: string, amm?:Address) {
+  const plan = JSON.parse(body)
   return keccak256(
     encodeAbiParameters(
       [{ type: 'address' }, { type: 'bytes32' }, { type: 'string' }, { type: 'string' }],
-      [owner, salt, (JSON.parse(body).cloudConsent ?? 'Apple Foundation Models') + ' · scenario v1', body],
+      [owner, salt, (plan.external ?? plan.cloudConsent ?? 'Apple Foundation Models') + (amm ? ' · AMM '+amm.toLowerCase() : ' · scenario v1'), body],
     ),
   )
 }
@@ -26,7 +27,7 @@ export function decisionDigest(chainId: number, vault: Address, a: Activity) {
         a.model,
         a.orderNonce,
         a.at,
-        'Controlled schedule v1',
+        a.marketSource ?? 'Controlled schedule v1',
         'tMON-tUSDC',
         o.price,
         o.cash,

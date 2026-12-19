@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>RISKIN · Testnet dağıtımı</title>
+    <link rel="icon" href="/brand.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/sign.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><img src="/brand.svg" alt="RISKIN" /><span>Monad Testnet · 10143</span></header>
+      <p class="label">KURULUM / 01</p>
+      <h1>Factory v2 dağıtımı</h1>
+      <p>
+        Yeni havuzların kurallarını ve test tokenlarını oluşturan sözleşmeyi kur. Yalnızca test MON
+        kullanılır.
+      </p>
+      <dl>
+        <dt>Dağıtıcı · MetaMask</dt>
+        <dd id="from">Kontrol ediliyor…</dd>
+        <dt>Worker · kalıcı işlem yetkisi</dt>
+        <dd id="worker">—</dd>
+        <dt>Transfer tutarı</dt>
+        <dd>0 MON</dd>
+        <dt>Tahmini ağ ücreti</dt>
+        <dd id="cost">—</dd>
+      </dl>
+      <p id="status" role="status" aria-live="polite">Monad bağlantısı doğrulanıyor…</p>
+      <section hidden id="sign">
+        <label
+          ><input type="checkbox" id="agree" />Worker adresini kontrol ettim. Bu adresin dağıtımdan sonra
+          değiştirilemeyeceğini anlıyorum.</label
+        >
+        <button id="send" disabled>MetaMask’ta dağıtımı incele</button>
+      </section>
+      <button hidden id="connect">MetaMask bağla</button>
+      <section hidden id="recovery">
+        <label
+          >Gönderilmiş dağıtımın işlem kodu<input
+            id="hash"
+            placeholder="0x…"
+            maxlength="66"
+            autocomplete="off"
+            spellcheck="false"
+        /></label>
+        <button id="check">Makbuzu doğrula</button>
+      </section>
+      <a hidden id="explorer" rel="noreferrer" target="_blank">Monadscan’da aç ↗</a>
+      <footer>
+        Yerel imza ekranı · Ağ ücretini MetaMask’ta kontrol et. Özel anahtar veya kurtarma kelimesi girme.
+      </footer>
+    </main>
+  </body>
+</html>

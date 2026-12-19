@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>RISKIN · Worker onayı</title>
+    <link rel="icon" href="/brand.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/worker.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header><img src="/brand.svg" alt="RISKIN" /><span>Monad Testnet · 10143</span></header>
+      <p class="label">WORKER / ELLE ONAY</p>
+      <h1>İşlem onayı</h1>
+      <p>Worker her emir için ayrı imza ister. Test varlıklarının parasal değeri yoktur.</p>
+      <dl>
+        <dt>Yetkili worker hesabı</dt>
+        <dd id="account">Kontrol ediliyor…</dd>
+        <dt>Bekleyen işlem</dt>
+        <dd id="summary">—</dd>
+        <dt>Hedef kasa</dt>
+        <dd id="vault">—</dd>
+        <dt>Onay penceresi</dt>
+        <dd id="deadline">—</dd>
+      </dl>
+      <p id="status" role="status" aria-live="polite">Bağlanıyor…</p>
+      <button id="connect">Worker hesabını bağla</button>
+      <button id="sign" hidden>MetaMask’ta incele</button>
+      <p id="feedback" role="status"></p>
+      <a hidden id="explorer" target="_blank" rel="noreferrer">Son gönderimi Monadscan’da aç ↗</a>
+      <footer>
+        Yalnızca yukarıdaki hesaptan ve Monad Testnet üzerinden imzala. Transfer tutarı 0 MON olmalı. Ağ
+        ücreti ayrıca gösterilir.
+      </footer>
+    </main>
+  </body>
+</html>
